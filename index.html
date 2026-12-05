@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>Nanda Dairy & Agro - Enterprise Farm ERP</title>
+  <title>Nanda Dairy And Agro - Enterprise Farm ERP</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="manifest" href="manifest.json">
 
@@ -83,6 +83,116 @@
       if (Array.isArray(payments)) return payments;
       if (typeof payments === 'object') return Object.values(payments);
       return [];
+    };
+
+    window.normalizeDateISO = function(dtStr) {
+      if (!dtStr || dtStr === '-' || dtStr === 'শুরু') return '';
+      var clean = String(dtStr).trim();
+      var parts = clean.split('-');
+      if (parts.length === 3 && parts[2].length === 4) {
+        return parts[2] + '-' + parts[1] + '-' + parts[0];
+      }
+      if (parts.length === 3 && parts[0].length === 4) {
+        return clean.substring(0, 10);
+      }
+      return '';
+    };
+
+    window.isDateInFilter = function(dtStr, yr, mn, singleDate, fromDate, toDate, allowAll) {
+      var norm = window.normalizeDateISO(dtStr);
+      if (fromDate || toDate) {
+        if (!norm) return false;
+        if (fromDate && norm < fromDate) return false;
+        if (toDate && norm > toDate) return false;
+        return true;
+      }
+      if (singleDate) {
+        return norm === singleDate;
+      }
+      if (allowAll && mn === 'ALL') {
+        return true;
+      }
+      if (!norm) return false;
+      return norm.substring(0, 4) === yr && norm.substring(5, 7) === mn;
+    };
+
+    window.getPeriodLabel = function(yr, mn, singleDate, fromDate, toDate) {
+      if (fromDate || toDate) {
+        return (fromDate ? formatDateBR(fromDate) : 'শুরু') + ' থেকে ' + (toDate ? formatDateBR(toDate) : 'আজ');
+      }
+      if (singleDate) return formatDateBR(singleDate);
+      if (mn === 'ALL') return 'ALL DATA';
+      return mn + '/' + yr;
+    };
+
+    window.getPeriodFileTag = function(yr, mn, singleDate, fromDate, toDate) {
+      if (fromDate || toDate) {
+        return (fromDate || 'start') + '_to_' + (toDate || 'today');
+      }
+      if (singleDate) return singleDate;
+      if (mn === 'ALL') return 'ALL';
+      return yr + '_' + mn;
+    };
+
+    window.csvEscapeCell = function(val) {
+      var s = String(val === undefined || val === null ? '' : val).replace(/\r?\n/g, ' ');
+      if (s.indexOf(',') !== -1 || s.indexOf('"') !== -1) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    };
+
+    window.downloadTableExport = function(format, exportData, fileName, docTitle, periodLabel, headerBg) {
+      var bg = headerBg || '#e8f5e9';
+      if (format === 'csv') {
+        var csvBody = exportData.map(function(row) {
+          return row.map(window.csvEscapeCell).join(',');
+        }).join('\r\n');
+        var blobCsv = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+        var urlCsv = URL.createObjectURL(blobCsv);
+        var aCsv = document.createElement('a');
+        aCsv.href = urlCsv;
+        aCsv.download = fileName + '.csv';
+        document.body.appendChild(aCsv);
+        aCsv.click();
+        document.body.removeChild(aCsv);
+        setTimeout(function() { URL.revokeObjectURL(urlCsv); }, 1000);
+      } else if (format === 'txt') {
+        var txtBody = 'Nanda Dairy And Agro - ' + docTitle + (periodLabel ? ' (' + periodLabel + ')' : '') + '\r\n' +
+          exportData.map(function(row) { return row.join(' \t '); }).join('\r\n');
+        var blobTxt = new Blob(['\uFEFF' + txtBody], { type: 'text/plain;charset=utf-8;' });
+        var urlTxt = URL.createObjectURL(blobTxt);
+        var aTxt = document.createElement('a');
+        aTxt.href = urlTxt;
+        aTxt.download = fileName + '.txt';
+        document.body.appendChild(aTxt);
+        aTxt.click();
+        document.body.removeChild(aTxt);
+        setTimeout(function() { URL.revokeObjectURL(urlTxt); }, 1000);
+      } else if (format === 'doc') {
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>" + docTitle + "</title></head><body style='font-family:Segoe UI,sans-serif;'><h2 style='color:#1b5e20; margin-bottom:4px;'>Nanda Dairy And Agro - " + docTitle + "</h2>" +
+          (periodLabel ? "<p style='margin-top:0; font-size:12.5px;'><strong>সময়কাল / Period:</strong> " + periodLabel + "</p>" : "") +
+          "<table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-size:12px;'>";
+        exportData.forEach(function(rowArray, idx) {
+          h += "<tr>";
+          rowArray.forEach(function(cell) {
+            var safeCell = String(cell === undefined || cell === null ? '' : cell);
+            if (idx === 0) h += "<th style='padding:7px; background:" + bg + ";'>" + safeCell + "</th>";
+            else h += "<td style='padding:7px;'>" + safeCell + "</td>";
+          });
+          h += "</tr>";
+        });
+        h += "</table></body></html>";
+        var blobDoc = new Blob(['\uFEFF' + h], { type: 'application/msword;charset=utf-8;' });
+        var urlDoc = URL.createObjectURL(blobDoc);
+        var aDoc = document.createElement('a');
+        aDoc.href = urlDoc;
+        aDoc.download = fileName + '.doc';
+        document.body.appendChild(aDoc);
+        aDoc.click();
+        document.body.removeChild(aDoc);
+        setTimeout(function() { URL.revokeObjectURL(urlDoc); }, 1000);
+      }
     };
 
     window.switchTab = function(tab, btn) {
@@ -199,7 +309,7 @@
       --dark: #212121;
     }
 
-    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; }
+* { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; }
     body { background-color: #f1f5f2; color: var(--dark); padding-bottom: 60px; }
 
     header {
@@ -635,7 +745,7 @@
   <div id="loginScreen">
     <div class="login-box">
       <img src="https://cdn-icons-png.flaticon.com/512/2395/2395796.png" data-local-logo="logo.png" alt="Logo">
-      <h2>Nanda Dairy & Agro</h2>
+      <h2>Nanda Dairy And Agro</h2>
       <p style="font-size: 13px; color: #666; margin-bottom: 20px;">ফার্ম ম্যানেজমেন্ট সিস্টেমে স্বাগতম</p>
       <div style="text-align: left; margin-bottom: 14px;"><label style="font-size: 12px; font-weight:600;">User ID</label><input type="text" id="loginId" placeholder="ইউজার আইডি" onkeydown="if(event.key==='Enter') window.doLogin()"></div>
       <div style="text-align: left; margin-bottom: 20px;"><label style="font-size: 12px; font-weight:600;">Password</label><input type="password" id="loginPass" placeholder="পাসওয়ার্ড" onkeydown="if(event.key==='Enter') window.doLogin()"></div>
@@ -649,7 +759,7 @@
     <header>
       <div class="header-title">
         <img src="https://cdn-icons-png.flaticon.com/512/2395/2395796.png" data-local-logo="logo.png" alt="Logo">
-        <div><h1>Nanda Dairy & Agro</h1><span style="font-size: 11px; opacity: 0.85;">Owner / Admin</span></div>
+        <div><h1>Nanda Dairy And Agro</h1><span style="font-size: 11px; opacity: 0.85;">Owner / Admin</span></div>
       </div>
       <div class="header-right">
         <span class="sync-badge">● Online Cloud Sync</span>
@@ -695,8 +805,14 @@
                 <select id="dashFilterYear" onchange="applyDashFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; font-weight:bold; width:auto;"></select>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
-                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
                 <input type="date" id="dashFilterDate" onchange="applyDashFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="dashFromDate" onchange="applyDashCustomRange()" title="শুরু তারিখ (From)" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="dashToDate" onchange="applyDashCustomRange()" title="শেষ তারিখ (To)" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearDashDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
               </div>
             </div>
@@ -726,7 +842,7 @@
             <span id="dash-alert-badge" class="badge badge-danger" style="font-size:12px; padding:5px 12px;">0 টি অ্যালার্ট</span>
           </div>
           <p style="font-size:12px; color:#666; margin-bottom:14px;">
-            নির্ধারিত তারিখের <strong>৭ দিন আগে থেকে</strong> অটোমেটিক অ্যালার্ট এখানে দেখা যাবে। এছাড়া পরপর ৩+ বার AI ব্যর্থ হলে Repeat Breeder Alert স্বয়ংক্রিয়ভাবে দেখাবে।
+            নির্ধারিত তারিখের <strong>৭ দিন আগে থেকে</strong> অটোমেটিক অ্যালার্ট এখানে দেখা যাবে। এছাড়া পরপর ৩+ বার AI ব্যর্থ হলে Repeat Breeder Alert স্বয়ংক্রিয়ভাবে দেখাবে।
           </p>
           <div id="dashAlertContainer" class="alert-grid"></div>
         </div>
@@ -781,7 +897,13 @@
           </div>
         </div>
         <div class="card">
-          <h2>সকল গরুর তালিকা (প্রোফাইল দেখতে Tag-এ ক্লিক করুন)</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0; border:none; padding:0;">সকল গরুর তালিকা (প্রোফাইল দেখতে Tag-এ ক্লিক করুন)</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCattle('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCattle('doc')">📥 Word</button>
+            </div>
+          </div>
           <div class="table-container">
             <table>
               <thead><tr><th>#</th><th>Tag ID (Profile)</th><th>Breed</th><th>Type</th><th>Gen</th><th>DOB</th><th>Weight</th><th>Lact</th><th>Status</th><th style="background:#e8f5e9; color:#1b5e20;">Total Milk (Days)</th><th>Sire/Dam</th><th>Calving</th><th>Action</th></tr></thead>
@@ -818,7 +940,20 @@
           </div>
         </div>
         <div class="card">
-          <h2>প্রজনন রেকর্ড তালিকা</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0; border:none; padding:0;">প্রজনন রেকর্ড তালিকা</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportBreeding('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportBreeding('doc')">📥 Word</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; background:#f4fbf5; padding:10px 12px; border-radius:8px; border:1px solid #c8e6c9; align-items:center;">
+            <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date (AI Date):</label>
+            <input type="date" id="brFromDate" onchange="renderBreedingTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+            <input type="date" id="brToDate" onchange="renderBreedingTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <button class="action-btn btn-warning" onclick="clearBreedingFilter()" style="padding:6px 12px;">Clear/Reset</button>
+          </div>
           <div class="table-container">
             <table>
               <thead><tr><th>Cattle ID</th><th>AI Date</th><th>Heat Signs</th><th>Semen/Bull</th><th>Company</th><th>AI Cost</th><th>Pregnancy Test</th><th>Result</th><th>Exp. Calving</th><th>Actual Calving</th><th>Note</th><th>Action</th></tr></thead>
@@ -861,7 +996,20 @@
           </div>
         </div>
         <div class="card">
-          <h2>টিকা প্রদানের তালিকা (Digital Passbook)</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0; border:none; padding:0;">টিকা প্রদানের তালিকা (Digital Passbook)</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportVaccine('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportVaccine('doc')">📥 Word</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; background:#f4fbf5; padding:10px 12px; border-radius:8px; border:1px solid #c8e6c9; align-items:center;">
+            <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+            <input type="date" id="vacFromDate" onchange="renderVaccineTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+            <input type="date" id="vacToDate" onchange="renderVaccineTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <button class="action-btn btn-warning" onclick="clearVaccineFilter()" style="padding:6px 12px;">Clear/Reset</button>
+          </div>
           <div class="table-container">
             <table>
               <thead><tr><th>Tag ID</th><th>Vaccine Name & Batch</th><th>Dose & Route</th><th>Date Given</th><th>Next Due Date</th><th>Cost</th><th>Passbook</th><th>Action</th></tr></thead>
@@ -902,7 +1050,20 @@
           </div>
         </div>
         <div class="card">
-          <h2>কৃমির ওষুধ দেওয়ার তালিকা</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0; border:none; padding:0;">কৃমির ওষুধ দেওয়ার তালিকা</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportDeworm('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportDeworm('doc')">📥 Word</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; background:#f4fbf5; padding:10px 12px; border-radius:8px; border:1px solid #c8e6c9; align-items:center;">
+            <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+            <input type="date" id="dewormFromDate" onchange="renderDewormTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+            <input type="date" id="dewormToDate" onchange="renderDewormTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+            <button class="action-btn btn-warning" onclick="clearDewormFilter()" style="padding:6px 12px;">Clear/Reset</button>
+          </div>
           <div class="table-container">
             <table>
               <thead><tr><th>Tag ID</th><th>Date & Weight</th><th>Medicine & Dose</th><th>Next Due Date</th><th>Cost</th><th>Note</th><th>Action</th></tr></thead>
@@ -936,7 +1097,7 @@
           </div>
         </div>
 
-        <!-- দৈনিক দুধের মিলান হিসাব (Milk Reconciliation) ও কোয়ালিটি কার্ড -->
+        <!-- দৈনিক দুধের মিলান হিসাব (Milk Reconciliation) ও কোয়ালিটি কার্ড -->
         <div class="card" style="border-left: 5px solid #0288d1; background:#fafdff;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
             <h2 style="margin:0; border:none; padding:0; color:#0277bd;">⚖️ দৈনিক দুধের মিলান হিসাব ও মান (Milk Reconciliation & Quality)</h2>
@@ -964,8 +1125,14 @@
               <select id="milkFilterYear" onchange="applyMilkFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold;"></select>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
-              <input type="date" id="milkFilterDate" onchange="applyMilkFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none;">
+              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
+              <input type="date" id="milkFilterDate" onchange="applyMilkFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+              <input type="date" id="milkFromDate" onchange="applyMilkCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+              <input type="date" id="milkToDate" onchange="applyMilkCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
               <button class="action-btn btn-warning" onclick="clearMilkDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
             </div>
           </div>
@@ -1028,8 +1195,14 @@
                 <select id="saleFilterYear" onchange="applySalesFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold; width:auto;"></select>
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
                 <input type="date" id="saleFilterDate" onchange="applySalesFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="saleFromDate" onchange="applySalesCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="saleToDate" onchange="applySalesCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearSalesDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
               </div>
             </div>
@@ -1076,7 +1249,13 @@
           </div>
         </div>
         <div class="card">
-          <h2>কাস্টমার তালিকা</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0; border:none; padding:0;">কাস্টমার তালিকা</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCustomers('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCustomers('doc')">📥 Word</button>
+            </div>
+          </div>
           <div class="table-container">
             <table>
               <thead><tr><th>Name</th><th>Phone & WhatsApp</th><th>Area</th><th>Address</th><th>Demand & Rate</th><th>Opening Due</th><th>Type & Shift</th><th>Action</th></tr></thead>
@@ -1112,6 +1291,19 @@
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
             <h2 style="margin:0; border:none; padding:0;">🛵 রুট ও শিফট-ভিত্তিক ডেলিভারি চেকলিস্ট</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportOrders('csv')">📥 Excel (CSV)</button>
+              <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportOrders('doc')">📥 Word</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; margin-bottom:12px; background:#f4fbf5; padding:10px 12px; border-radius:8px; border:1px solid #c8e6c9; align-items:center;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+              <input type="date" id="orderFromDate" onchange="renderOrdersTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+              <input type="date" id="orderToDate" onchange="renderOrdersTable()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <button class="action-btn btn-warning" onclick="clearOrderDateFilter()" style="padding:6px 10px;">Clear/Reset</button>
+            </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <input type="text" id="orderSearchInput" oninput="renderOrdersTable()" placeholder="🔍 কাস্টমার খুঁজুন..." style="width:180px; padding:7px;">
               <select id="orderShiftFilter" onchange="renderOrdersTable()" style="width:135px; padding:7px;">
@@ -1179,8 +1371,14 @@
                 <select id="feedFilterYear" onchange="applyFeedFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold; width:auto;"></select>
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
                 <input type="date" id="feedFilterDate" onchange="applyFeedFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="feedFromDate" onchange="applyFeedCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="feedToDate" onchange="applyFeedCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearFeedDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
               </div>
             </div>
@@ -1256,6 +1454,12 @@
               <div style="display:flex; align-items:center; gap:6px;">
                 <label style="font-size:12px; font-weight:bold; color:var(--primary);">তারিখ:</label>
                 <input type="date" id="expFilterDate" onchange="applyExpenseFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="expFromDate" onchange="applyExpenseCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="expToDate" onchange="applyExpenseCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearExpenseDateFilter()" style="padding:6px 10px;">Clear/Reset</button>
               </div>
             </div>
@@ -1417,8 +1621,14 @@
               <select id="stkLogFilterYear" onchange="applyStockLogFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold; width:auto;"></select>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
               <input type="date" id="stkLogFilterDate" onchange="applyStockLogFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+              <input type="date" id="stkLogFromDate" onchange="applyStockLogCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+              <input type="date" id="stkLogToDate" onchange="applyStockLogCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
               <button class="action-btn btn-warning" onclick="clearStockLogDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
             </div>
           </div>
@@ -1478,8 +1688,14 @@
               <select id="semFilterYear" onchange="applySemenFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold; width:auto;"></select>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
               <input type="date" id="semFilterDate" onchange="applySemenFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+              <input type="date" id="semFromDate" onchange="applySemenCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+              <input type="date" id="semToDate" onchange="applySemenCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
               <button class="action-btn btn-warning" onclick="clearSemenDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
             </div>
           </div>
@@ -1553,8 +1769,14 @@
                 <select id="hlthFilterYear" onchange="applyHealthFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; font-weight:bold; width:auto;"></select>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
-                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
                 <input type="date" id="hlthFilterDate" onchange="applyHealthFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="hlthFromDate" onchange="applyHealthCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="hlthToDate" onchange="applyHealthCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearHealthDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
               </div>
             </div>
@@ -1623,8 +1845,14 @@
               <select id="repFilterYear" onchange="applyReportFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; font-weight:bold; width:auto;"></select>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+              <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
               <input type="date" id="repFilterDate" onchange="applyReportFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; width:auto;">
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+              <input type="date" id="repFromDate" onchange="applyReportCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+              <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+              <input type="date" id="repToDate" onchange="applyReportCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
               <button class="action-btn btn-warning" onclick="clearReportDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
             </div>
           </div>
@@ -1706,8 +1934,14 @@
                 <select id="bkFilterYear" onchange="applyBackupFilter()" style="padding:6px 10px; border-radius:6px; border:1px solid #bbb; outline:none; font-weight:bold; width:auto;"></select>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
-                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ খুঁজুন:</label>
+                <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
                 <input type="date" id="bkFilterDate" onchange="applyBackupFilter()" style="padding:6px; border-radius:6px; border:1px solid #bbb; outline:none; width:auto;">
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="font-size:12px; font-weight:bold; color:#0277bd;">📅 Custom Date:</label>
+                <input type="date" id="bkFromDate" onchange="applyBackupCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
+                <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+                <input type="date" id="bkToDate" onchange="applyBackupCustomRange()" style="padding:6px; border-radius:6px; border:1px solid #90caf9; width:auto;">
                 <button class="action-btn btn-warning" onclick="clearBackupDateFilter()" style="padding:6px 12px;">Clear/Reset</button>
               </div>
             </div>
@@ -1732,8 +1966,8 @@
           <button class="btn btn-info" onclick="downloadBackup()">📥 Download Farm Data Backup (JSON)</button>
 
           <hr style="margin:22px 0; border:none; border-top:1px solid #e0e0e0;">
-          <h2 style="font-size:15.5px; color:#1b5e20; border:none; padding:0; margin-bottom:8px;">📑 মডিউল-ভিত্তিক এক্সেল/সিএসভি এক্সপোর্ট (নির্বাচিত মাস / তারিখ অনুযায়ী)</h2>
-          <p style="font-size:12.5px; color:#666; margin-bottom:12px;">উপরের নির্বাচিত বছর, মাস বা তারিখ অনুযায়ী যেকোনো মডিউলের আলাদা Excel (CSV) ডাউনলোড করুন:</p>
+          <h2 style="font-size:15.5px; color:#1b5e20; border:none; padding:0; margin-bottom:8px;">📑 মডিউল-ভিত্তিক এক্সেল/সিএসভি এক্সপোর্ট (নির্বাচিত মাস / তারিখ অনুযায়ী)</h2>
+          <p style="font-size:12.5px; color:#666; margin-bottom:12px;">উপরের নির্বাচিত বছর, মাস বা তারিখ অনুযায়ী যেকোনো মডিউলের আলাদা Excel (CSV) ডাউনলোড করুন:</p>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button class="action-btn" style="background:#1b5e20; color:white; padding:8px 12px;" onclick="exportFullFarmCsv('all')">📥 সম্পূর্ণ সারসংক্ষেপ (All CSV)</button>
             <button class="action-btn" style="background:#2e7d32; color:white; padding:8px 12px;" onclick="exportFullFarmCsv('cattle')">🐄 Cattle CSV</button>
@@ -1912,7 +2146,7 @@
             <div style="display:flex; align-items:center; gap:12px;">
               <img src="https://cdn-icons-png.flaticon.com/512/2395/2395796.png" data-local-logo="logo.png" style="height:56px; width:56px; border-radius:50%; object-fit:cover; flex-shrink:0;" alt="Logo">
               <div>
-                <h2 style="margin:0; color:#1b5e20; font-size:21px; font-weight:800; border:none; padding:0;">Nanda Dairy & Agro</h2>
+                <h2 style="margin:0; color:#1b5e20; font-size:21px; font-weight:800; border:none; padding:0;">Nanda Dairy And Agro</h2>
                 <p id="invMainDocTitle" style="font-size:12.5px; color:#333; margin:3px 0 0 0; font-weight:600;">ইনভয়েস / INVOICE (ক্যাশ মেমো)</p>
               </div>
             </div>
@@ -1931,9 +2165,11 @@
         </div>
       </div>
       <div class="no-print" style="display: flex; gap: 10px; margin-top: 22px; flex-wrap:wrap;">
-        <button id="invoiceWaBtn" class="btn btn-wa" style="flex: 1; padding: 12px; font-size: 14px; justify-content:center; display:none;" onclick="sendActiveInvoiceWhatsApp()">💬 WhatsApp বিল পাঠান</button>
-        <button class="btn btn-info" style="flex: 1; padding: 12px; font-size: 14px; justify-content:center;" onclick="printSpecificModal('invoice')">🖨️ প্রিন্ট করুন</button>
-        <button class="btn btn-danger" style="flex: 1; padding: 12px; font-size: 14px; justify-content:center;" onclick="closeInvoice()">বন্ধ করুন</button>
+        <button id="invoiceWaBtn" class="btn btn-wa" style="flex: 1; padding: 11px; font-size: 13.5px; justify-content:center; display:none;" onclick="sendActiveInvoiceWhatsApp()">💬 WhatsApp বিল পাঠান</button>
+        <button class="btn" style="flex: 1; padding: 11px; font-size: 13.5px; justify-content:center; background:#1d6f42;" onclick="downloadActiveInvoice('csv')">📥 Excel (CSV)</button>
+        <button class="btn" style="flex: 1; padding: 11px; font-size: 13.5px; justify-content:center; background:#2b579a;" onclick="downloadActiveInvoice('doc')">📥 Word (DOC)</button>
+        <button class="btn btn-info" style="flex: 1; padding: 11px; font-size: 13.5px; justify-content:center;" onclick="printSpecificModal('invoice')">🖨️ প্রিন্ট</button>
+        <button class="btn btn-danger" style="flex: 1; padding: 11px; font-size: 13.5px; justify-content:center;" onclick="closeInvoice()">বন্ধ করুন</button>
       </div>
     </div>
   </div>
@@ -1946,7 +2182,21 @@
             <h2 style="margin:0; color:#1b5e20; font-size:18px; border:none; padding:0;">গ্রাহক খাতা ও লেনদেন বিবরণী</h2>
             <p id="ledgerCustSub" style="font-size:12px; color:#555; margin:3px 0 0 0;"></p>
           </div>
-          <span class="badge badge-success">Nanda Dairy & Agro</span>
+          <span class="badge badge-success">Nanda Dairy And Agro</span>
+        </div>
+
+        <div class="no-print" style="background:#f3f9ff; border:1px solid #bbdefb; border-radius:8px; padding:10px 12px; margin-bottom:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;">
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            <label style="font-size:12px; font-weight:700; color:#0277bd;">📅 Custom Date খাতা:</label>
+            <input type="date" id="ledgerFromDate" onchange="applyLedgerDateFilter()" style="padding:5px 8px; border-radius:6px; border:1px solid #90caf9; width:auto; font-size:12px;">
+            <span style="font-size:12px; font-weight:700; color:#555;">থেকে</span>
+            <input type="date" id="ledgerToDate" onchange="applyLedgerDateFilter()" style="padding:5px 8px; border-radius:6px; border:1px solid #90caf9; width:auto; font-size:12px;">
+            <button class="action-btn btn-warning" onclick="clearLedgerDateFilter()" style="padding:5px 10px;">Clear/Reset</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCustomerLedger('csv')">📥 Excel (CSV)</button>
+            <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCustomerLedger('doc')">📥 Word (DOC)</button>
+          </div>
         </div>
 
         <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:15px; text-align:center;">
@@ -2059,7 +2309,7 @@
       var paid = info ? info.totalPaid : 0;
 
       var msg = 'নমস্কার ' + name + ',\n' +
-        '*Nanda Dairy & Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
+        '*Nanda Dairy And Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
         '• সর্বমোট বিল: ₹' + billed.toLocaleString() + '\n' +
         '• মোট পরিশোধ: ₹' + paid.toLocaleString() + '\n' +
         '• *বর্তমান বকেয়া: ₹' + due.toLocaleString() + '*\n\n' +
@@ -2269,8 +2519,8 @@
                 type: 'heifer_breeding',
                 key: hck,
                 tag: hcw.tag,
-                title: '🧬 প্রথম ব্রিডিংয়ের সময় হয়েছে (Heifer Alert)',
-                subtitle: 'বয়স প্রায় ' + ageMo + ' মাস পূর্ণ হয়েছে। প্রথম AI / প্রজননের জন্য প্রস্তুত কিনা পরীক্ষা করুন।',
+                title: '🧬 প্রথম ব্রিডিংয়ের সময় হয়েছে (Heifer Alert)',
+                subtitle: 'বয়স প্রায় ' + ageMo + ' মাস পূর্ণ হয়েছে। প্রথম AI / প্রজননের জন্য প্রস্তুত কিনা পরীক্ষা করুন।',
                 dueDate: new Date().toISOString().split('T')[0],
                 diffDays: 1
               });
@@ -2864,10 +3114,25 @@
       var selYear = window.currentDashYear || new Date().getFullYear().toString();
       var selMonth = window.currentDashMonth || 'ALL';
       var selDate = window.specificDashDate || '';
+      var selFrom = window.customDashFrom || '';
+      var selTo = window.customDashTo || '';
 
       var labels7 = [];
       var data7 = [];
-      if (selDate) {
+      if (selFrom || selTo) {
+        var dayTotalsMap = {};
+        for (var mkR in farmStore.milk) {
+          var mR = farmStore.milk[mkR];
+          if (mR && mR.date && isDateInFilter(mR.date, selYear, selMonth, '', selFrom, selTo, false)) {
+            dayTotalsMap[mR.date] = (dayTotalsMap[mR.date] || 0) + (Number(mR.liters) || 0);
+          }
+        }
+        var sortedR = Object.keys(dayTotalsMap).sort();
+        sortedR.forEach(function(isoR) {
+          labels7.push(formatDateBR(isoR).slice(0, 5));
+          data7.push(parseFloat(dayTotalsMap[isoR].toFixed(1)));
+        });
+      } else if (selDate) {
         var baseD = new Date(selDate + 'T00:00:00');
         for (var i = 6; i >= 0; i--) {
           var d = new Date(baseD);
@@ -2998,7 +3263,12 @@
       if (!custName) return showAppToast('গ্রাহক নির্বাচন করা যায়নি!');
       var yr = yearParam || window.currentSaleYear || new Date().getFullYear().toString();
       var mn = monthParam || window.currentSaleMonth || ('0' + (new Date().getMonth() + 1)).slice(-2);
-      var prefix = yr + '-' + mn;
+      var lFrom = (!encName && getEl('ledgerFromDate')) ? getEl('ledgerFromDate').value : '';
+      var lTo = (!encName && getEl('ledgerToDate')) ? getEl('ledgerToDate').value : '';
+      var fromDt = (lFrom || lTo) ? lFrom : (window.customSaleFrom || '');
+      var toDt = (lFrom || lTo) ? lTo : (window.customSaleTo || '');
+      var singleDt = (!fromDt && !toDt && !lFrom && !lTo) ? (window.specificSaleDate || '') : '';
+      var periodLbl = getPeriodLabel(yr, mn, singleDt, fromDt, toDt);
       var custLower = custName.toLowerCase();
 
       var items = [];
@@ -3011,7 +3281,7 @@
       for (var k in farmStore.sales) {
         var sl = farmStore.sales[k];
         if (!sl || (sl.isPayment && Number(sl.total) === 0)) continue;
-        if ((sl.name || '').trim().toLowerCase() === custLower && (sl.date || '').startsWith(prefix)) {
+        if ((sl.name || '').trim().toLowerCase() === custLower && isDateInFilter(sl.date, yr, mn, singleDt, fromDt, toDt, false)) {
           items.push(sl);
           monthBill += Number(sl.total) || 0;
           monthPaid += Number(sl.paid) || 0;
@@ -3020,14 +3290,14 @@
       }
 
       if (items.length === 0) {
-        return showAppToast(mn + '/' + yr + ' মাসে ' + custName + '-এর কোনো বিল পাওয়া যায়নি।');
+        return showAppToast(periodLbl + ' সময়ে ' + custName + '-এর কোনো বিল পাওয়া যায়নি।');
       }
 
       items.sort(function(a, b) { return parseDateToTime(a.date) - parseDateToTime(b.date); });
       var liveDue = getCustomerLiveBalances()[custLower]?.currentDue || 0;
 
       document.body.setAttribute('data-print', 'invoice');
-      getEl('invMainDocTitle').innerText = 'মাসিক সমন্বিত বিল / MONTHLY STATEMENT (' + mn + '/' + yr + ')';
+      getEl('invMainDocTitle').innerText = 'সমন্বিত বিল / CUSTOMER BILL STATEMENT (' + periodLbl + ')';
 
       var rowsHtml = '';
       items.forEach(function(it) {
@@ -3037,40 +3307,40 @@
       getEl('invoiceDetails').innerHTML =
         '<div style="display:flex; justify-content:space-between; margin-bottom:12px;">' +
           '<div><strong>গ্রাহক:</strong> ' + custName + '<br>মোবাইল: ' + (cPhone || '-') + '</div>' +
-          '<div style="text-align:right;">বিলের মাস: <strong>' + mn + '/' + yr + '</strong><br>মোট এন্ট্রি: ' + items.length + ' টি</div>' +
+          '<div style="text-align:right;">সময়কাল: <strong>' + periodLbl + '</strong><br>মোট এন্ট্রি: ' + items.length + ' টি</div>' +
         '</div>' +
         '<table class="invoice-table" style="border:1px solid #ddd; width:100%; min-width:unset;">' +
           '<thead><tr style="background:#e8f5e9;"><th>তারিখ</th><th>পণ্য</th><th>পরিমাণ</th><th>দর</th><th style="text-align:right;">মোট</th></tr></thead>' +
           '<tbody>' + rowsHtml + '</tbody>' +
         '</table>' +
         '<div style="text-align:right; margin-top:12px;">' +
-          'এই মাসের মোট বিল: <strong>₹ ' + monthBill.toLocaleString() + '</strong><br>' +
-          'এই মাসে পরিশোধ: <span style="color:green;">₹ ' + monthPaid.toLocaleString() + '</span><br>' +
+          'এই সময়ের মোট বিল: <strong>₹ ' + monthBill.toLocaleString() + '</strong><br>' +
+          'এই সময়ে পরিশোধ: <span style="color:green;">₹ ' + monthPaid.toLocaleString() + '</span><br>' +
           '<span style="color:red; font-weight:bold; font-size:15px;">সর্বমোট বকেয়া (পূর্বের বকেয়াসহ): ₹ ' + liveDue.toLocaleString() + '</span>' +
         '</div>';
 
       setInvoiceWhatsAppPayload({
         name: custName,
         phone: cPhone,
-        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - মাসিক বিল (' + mn + '/' + yr + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• এই মাসের বিল: ₹' + monthBill.toLocaleString() + '\n• এই মাসে পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - বিল (' + periodLbl + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• মোট বিল: ₹' + monthBill.toLocaleString() + '\n• পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
     };
 
-    // Feature: Bulk Monthly Bill Sheet (All Regular Customers in Selected Month)
+    // Feature: Bulk Bill Sheet (Selected Month or Custom Date Range)
     window.showBulkMonthlyBills = function() {
       if (!window.currentSaleYear) initSalesFilters();
       var yr = window.currentSaleYear;
       var mn = window.currentSaleMonth;
-      var prefix = yr + '-' + mn;
+      var periodLbl = getPeriodLabel(yr, mn, window.specificSaleDate, window.customSaleFrom, window.customSaleTo);
       var custBalances = getCustomerLiveBalances();
 
       var map = {};
       for (var k in farmStore.sales) {
         var sl = farmStore.sales[k];
         if (!sl || (sl.isPayment && Number(sl.total) === 0)) continue;
-        if (!(sl.date || '').startsWith(prefix)) continue;
+        if (!isDateInFilter(sl.date, yr, mn, window.specificSaleDate, window.customSaleFrom, window.customSaleTo, false)) continue;
         var nm = (sl.name || '').trim();
         if (!nm) continue;
         var key = nm.toLowerCase();
@@ -3091,7 +3361,7 @@
       }).sort(function(a, b) { return a.name.localeCompare(b.name); });
 
       if (rowsList.length === 0) {
-        return showAppToast(mn + '/' + yr + ' মাসে কোনো গ্রাহকের বিল পাওয়া যায়নি।');
+        return showAppToast(periodLbl + ' সময়ে কোনো গ্রাহকের বিল পাওয়া যায়নি।');
       }
 
       var gBill = 0, gPaid = 0, gDue = 0;
@@ -3102,7 +3372,7 @@
 
       document.body.setAttribute('data-print', 'invoice');
       setInvoiceWhatsAppPayload(null);
-      getEl('invMainDocTitle').innerText = 'সকল গ্রাহকের মাসিক বিল শিট / BULK MONTHLY BILLS (' + mn + '/' + yr + ')';
+      getEl('invMainDocTitle').innerText = 'সকল গ্রাহকের বিল শিট / BULK CUSTOMER BILLS (' + periodLbl + ')';
       getEl('invoiceDetails').innerHTML =
         '<div style="background:#f1f8e9; padding:10px; border-radius:8px; margin-bottom:12px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">' +
           '<span>মোট গ্রাহক: <strong>' + rowsList.length + ' জন</strong></span>' +
@@ -3137,7 +3407,7 @@
             '• গরু (Cattle): <strong>' + cC + '</strong> | দুধ (Milk): <strong>' + cM + '</strong><br>' +
             '• গ্রাহক (Customers): <strong>' + cCu + '</strong> | বিক্রি (Sales): <strong>' + cS + '</strong><br>' +
             '• খরচ (Expenses): <strong>' + cE + '</strong> | স্টক (Stock): <strong>' + cSt + '</strong>' +
-            (totalRecs === 0 ? '<br><span style="color:#c62828; font-weight:bold;">⚠️ সতর্কতা: এই ফাইলে কোনো রেকর্ড পাওয়া যায়নি!</span>' : '') +
+            (totalRecs === 0 ? '<br><span style="color:#c62828; font-weight:bold;">⚠️ সতর্কতা: এই ফাইলে কোনো রেকর্ড পাওয়া যায়নি!</span>' : '') +
           '</div>';
 
           var m = getEl('restoreConfirmModal');
@@ -3234,7 +3504,7 @@
     window.printSpecificModal = function(target) {
       document.body.setAttribute('data-print', target);
       var origTitle = document.title;
-      document.title = "Nanda Dairy & Agro";
+      document.title = "Nanda Dairy And Agro";
       var restoreAfterPrint = function() {
         document.title = origTitle;
         window.removeEventListener('afterprint', restoreAfterPrint);
@@ -3714,6 +3984,8 @@
     window.currentMilkYear = "";
     window.currentMilkMonth = "";
     window.specificMilkDate = "";
+    window.customMilkFrom = "";
+    window.customMilkTo = "";
 
     window.initMilkFilters = function() {
       if (!window.currentMilkYear) {
@@ -3744,7 +4016,7 @@
       ];
       var html = '';
       months.forEach(function(m) {
-        var isActive = (m.val === window.currentMilkMonth) && !window.specificMilkDate;
+        var isActive = (m.val === window.currentMilkMonth) && !window.specificMilkDate && !window.customMilkFrom && !window.customMilkTo;
         var bg = isActive ? 'var(--primary)' : '#e0e0e0';
         var color = isActive ? 'white' : '#333';
         html += '<button onclick="setMilkMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + bg + '; color:' + color + '; min-width:60px; transition:0.2s;">' + m.name + '</button>';
@@ -3755,7 +4027,22 @@
     window.setMilkMonth = function(mVal) {
       window.currentMilkMonth = mVal;
       window.specificMilkDate = "";
+      window.customMilkFrom = "";
+      window.customMilkTo = "";
       if (getEl('milkFilterDate')) getEl('milkFilterDate').value = "";
+      if (getEl('milkFromDate')) getEl('milkFromDate').value = "";
+      if (getEl('milkToDate')) getEl('milkToDate').value = "";
+      renderMilkMonthTabs();
+      renderGroupedMilkTable();
+    };
+
+    window.applyMilkCustomRange = function() {
+      window.customMilkFrom = getEl('milkFromDate') ? getEl('milkFromDate').value : "";
+      window.customMilkTo = getEl('milkToDate') ? getEl('milkToDate').value : "";
+      if (window.customMilkFrom || window.customMilkTo) {
+        window.specificMilkDate = "";
+        if (getEl('milkFilterDate')) getEl('milkFilterDate').value = "";
+      }
       renderMilkMonthTabs();
       renderGroupedMilkTable();
     };
@@ -3763,6 +4050,10 @@
     window.applyMilkFilter = function() {
       if (getEl('milkFilterYear')) window.currentMilkYear = getEl('milkFilterYear').value;
       var d = getEl('milkFilterDate') ? getEl('milkFilterDate').value : "";
+      window.customMilkFrom = "";
+      window.customMilkTo = "";
+      if (getEl('milkFromDate')) getEl('milkFromDate').value = "";
+      if (getEl('milkToDate')) getEl('milkToDate').value = "";
       if (d) {
         window.specificMilkDate = d;
         var dateObj = new Date(d);
@@ -3780,91 +4071,49 @@
 
     window.clearMilkDateFilter = function() {
       if (getEl('milkFilterDate')) getEl('milkFilterDate').value = "";
+      if (getEl('milkFromDate')) getEl('milkFromDate').value = "";
+      if (getEl('milkToDate')) getEl('milkToDate').value = "";
       window.specificMilkDate = "";
+      window.customMilkFrom = "";
+      window.customMilkTo = "";
       renderMilkMonthTabs();
       renderGroupedMilkTable();
     };
 
     window.exportMilk = function(format) {
+      if (!window.currentMilkYear) initMilkFilters();
       var targetYear = window.currentMilkYear;
       var targetMonth = window.currentMilkMonth;
       var targetDate = window.specificMilkDate;
+      var fromDt = window.customMilkFrom;
+      var toDt = window.customMilkTo;
 
-      var exportData = [];
-      exportData.push(["Date", "Cow Tag", "Session", "Quantity (Liters)", "Fat %", "SNF %", "CLR"]);
-
+      var exportData = [["Date", "Cow Tag", "Session", "Quantity (Liters)", "Fat %", "SNF %", "CLR"]];
       var list = [];
       for (var k in farmStore.milk) {
         var m = farmStore.milk[k];
-        if (!m.date) continue;
-        var match = false;
-        if (targetDate) {
-          if (m.date === targetDate) match = true;
-        } else {
-          if (m.date.substring(0, 4) === targetYear && m.date.substring(5, 7) === targetMonth) {
-            match = true;
-          }
+        if (!m || !m.date) continue;
+        if (isDateInFilter(m.date, targetYear, targetMonth, targetDate, fromDt, toDt, false)) {
+          list.push(m);
         }
-        if (match) list.push(m);
       }
 
       list.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
-
       if (list.length === 0) {
         showAppToast('বর্তমান ভিউতে এক্সপোর্ট করার মতো কোনো ডেটা নেই!');
         return;
       }
 
+      var totalL = 0;
       list.forEach(function(m) {
+        totalL += Number(m.liters) || 0;
         exportData.push([formatDateBR(m.date), m.cow, m.session, m.liters, m.fat || '-', m.snf || '-', m.clr || '-']);
       });
+      exportData.push(["TOTAL", list.length + " Entries", "", totalL.toFixed(1) + " L", "", "", ""]);
 
-      var fileName = "Milk_Record_" + (targetDate ? targetDate : (targetYear + "_" + targetMonth));
-
-      if (format === 'csv') {
-        var csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
-        exportData.forEach(function(rowArray) {
-          csvContent += rowArray.join(",") + "\r\n";
-        });
-        var encodedUri = encodeURI(csvContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'txt') {
-        var txtContent = "data:text/plain;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) {
-          txtContent += rowArray.join(" \t ") + "\r\n";
-        });
-        var encodedUri = encodeURI(txtContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".txt");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Milk Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Milk Production Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
-        exportData.forEach(function(rowArray, idx) {
-          docHtml += "<tr>";
-          rowArray.forEach(function(cell) {
-            if (idx === 0) docHtml += "<th style='padding:8px; background:#e8f5e9;'>" + cell + "</th>";
-            else docHtml += "<td style='padding:8px;'>" + cell + "</td>";
-          });
-          docHtml += "</tr>";
-        });
-        docHtml += "</table></body></html>";
-        var blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement("a");
-        link.href = url;
-        link.download = fileName + ".doc";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      var fileName = "Milk_Record_" + getPeriodFileTag(targetYear, targetMonth, targetDate, fromDt, toDt);
+      var periodLbl = getPeriodLabel(targetYear, targetMonth, targetDate, fromDt, toDt);
+      downloadTableExport(format, exportData, fileName, "Milk Production Record", periodLbl, "#e8f5e9");
     };
 
     function renderGroupedMilkTable() {
@@ -3896,16 +4145,7 @@
         totalMilkAll += lit;
         if (dtISO === todayISO || dt === todayBR) todayTotal += lit;
 
-        var match = false;
-        if (targetDate) {
-          if (dtISO === targetDate) match = true;
-        } else {
-          var mYear = dtISO.substring(0, 4);
-          var mMonth = dtISO.substring(5, 7);
-          if (mYear === targetYear && mMonth === targetMonth) {
-            match = true;
-          }
-        }
+        var match = isDateInFilter(dtISO, targetYear, targetMonth, targetDate, window.customMilkFrom, window.customMilkTo, false);
 
         if (match) {
           if (!dateGroups[dt]) dateGroups[dt] = { date: dt, dateISO: dtISO, total: 0, fatSum: 0, fatCnt: 0, snfSum: 0, snfCnt: 0, cows: {}, items: [] };
@@ -3971,6 +4211,8 @@
     window.currentSaleYear = "";
     window.currentSaleMonth = "";
     window.specificSaleDate = "";
+    window.customSaleFrom = "";
+    window.customSaleTo = "";
 
     window.initSalesFilters = function() {
       if (!window.currentSaleYear) {
@@ -4001,7 +4243,7 @@
       ];
       var html = '';
       months.forEach(function(m) {
-        var isActive = (m.val === window.currentSaleMonth) && !window.specificSaleDate;
+        var isActive = (m.val === window.currentSaleMonth) && !window.specificSaleDate && !window.customSaleFrom && !window.customSaleTo;
         var bg = isActive ? 'var(--primary)' : '#e0e0e0';
         var color = isActive ? 'white' : '#333';
         html += '<button onclick="setSalesMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + bg + '; color:' + color + '; min-width:60px; transition:0.2s;">' + m.name + '</button>';
@@ -4012,7 +4254,22 @@
     window.setSalesMonth = function(mVal) {
       window.currentSaleMonth = mVal;
       window.specificSaleDate = "";
+      window.customSaleFrom = "";
+      window.customSaleTo = "";
       if (getEl('saleFilterDate')) getEl('saleFilterDate').value = "";
+      if (getEl('saleFromDate')) getEl('saleFromDate').value = "";
+      if (getEl('saleToDate')) getEl('saleToDate').value = "";
+      renderSalesMonthTabs();
+      renderSalesTable();
+    };
+
+    window.applySalesCustomRange = function() {
+      window.customSaleFrom = getEl('saleFromDate') ? getEl('saleFromDate').value : "";
+      window.customSaleTo = getEl('saleToDate') ? getEl('saleToDate').value : "";
+      if (window.customSaleFrom || window.customSaleTo) {
+        window.specificSaleDate = "";
+        if (getEl('saleFilterDate')) getEl('saleFilterDate').value = "";
+      }
       renderSalesMonthTabs();
       renderSalesTable();
     };
@@ -4020,6 +4277,10 @@
     window.applySalesFilter = function() {
       if (getEl('saleFilterYear')) window.currentSaleYear = getEl('saleFilterYear').value;
       var d = getEl('saleFilterDate') ? getEl('saleFilterDate').value : "";
+      window.customSaleFrom = "";
+      window.customSaleTo = "";
+      if (getEl('saleFromDate')) getEl('saleFromDate').value = "";
+      if (getEl('saleToDate')) getEl('saleToDate').value = "";
       if (d) {
         window.specificSaleDate = d;
         var dateObj = new Date(d);
@@ -4035,7 +4296,11 @@
 
     window.clearSalesDateFilter = function() {
       if (getEl('saleFilterDate')) getEl('saleFilterDate').value = "";
+      if (getEl('saleFromDate')) getEl('saleFromDate').value = "";
+      if (getEl('saleToDate')) getEl('saleToDate').value = "";
       window.specificSaleDate = "";
+      window.customSaleFrom = "";
+      window.customSaleTo = "";
       renderSalesMonthTabs();
       renderSalesTable();
     };
@@ -4059,15 +4324,7 @@
         var dtISO = (s.date || '').trim();
         if (!dtISO) continue;
 
-        var dateMatch = false;
-        if (targetDate) {
-          if (dtISO === targetDate) dateMatch = true;
-        } else {
-          if (dtISO.substring(0, 4) === targetYear && dtISO.substring(5, 7) === targetMonth) {
-            dateMatch = true;
-          }
-        }
-        if (!dateMatch) continue;
+        if (!isDateInFilter(dtISO, targetYear, targetMonth, targetDate, window.customSaleFrom, window.customSaleTo, false)) continue;
 
         var cName = (s.name || '').trim();
         var cPhone = (s.phone || '').trim();
@@ -4106,52 +4363,9 @@
         ]);
       });
 
-      var fileName = "Sales_Record_" + (targetDate ? targetDate : (targetYear + "_" + targetMonth));
-
-      if (format === 'csv') {
-        var csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) {
-          csvContent += rowArray.join(",") + "\r\n";
-        });
-        var encodedUri = encodeURI(csvContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'txt') {
-        var txtContent = "data:text/plain;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) {
-          txtContent += rowArray.join(" \t ") + "\r\n";
-        });
-        var encodedUri = encodeURI(txtContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".txt");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Sales Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Sales & Billing Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(rowArray, idx) {
-          docHtml += "<tr>";
-          rowArray.forEach(function(cell) {
-            if (idx === 0) docHtml += "<th style='padding:6px; background:#e8f5e9;'>" + cell + "</th>";
-            else docHtml += "<td style='padding:6px;'>" + cell + "</td>";
-          });
-          docHtml += "</tr>";
-        });
-        docHtml += "</table></body></html>";
-        var blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement("a");
-        link.href = url;
-        link.download = fileName + ".doc";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      var fileName = "Sales_Record_" + getPeriodFileTag(targetYear, targetMonth, targetDate, window.customSaleFrom, window.customSaleTo);
+      var periodLbl = getPeriodLabel(targetYear, targetMonth, targetDate, window.customSaleFrom, window.customSaleTo);
+      downloadTableExport(format, exportData, fileName, "Sales & Billing Record", periodLbl, "#e8f5e9");
     };
 
     function renderSalesTable() {
@@ -4181,18 +4395,7 @@
         if (s.area) uniqueAreas[s.area.trim()] = true;
 
         var dtISO = (s.date || '').trim();
-        var dateMatch = false;
-        if (targetDate) {
-          if (dtISO === targetDate) dateMatch = true;
-        } else if (dtISO) {
-          var sYear = dtISO.substring(0, 4);
-          var sMonth = dtISO.substring(5, 7);
-          if (sYear === targetYear && sMonth === targetMonth) {
-            dateMatch = true;
-          }
-        }
-
-        if (!dateMatch) continue;
+        if (!isDateInFilter(dtISO, targetYear, targetMonth, targetDate, window.customSaleFrom, window.customSaleTo, false)) continue;
 
         var rawName = (s.name || '').trim();
         if (!rawName) continue;
@@ -4436,6 +4639,8 @@
       var searchQ = (getEl('orderSearchInput') ? getEl('orderSearchInput').value : '').trim().toLowerCase();
       var areaFilter = (getEl('orderAreaFilter') ? getEl('orderAreaFilter').value : '').trim().toLowerCase();
       var shiftFilter = (getEl('orderShiftFilter') ? getEl('orderShiftFilter').value : '').trim().toLowerCase();
+      var fromDt = getEl('orderFromDate') ? getEl('orderFromDate').value : '';
+      var toDt = getEl('orderToDate') ? getEl('orderToDate').value : '';
 
       var uniqueAreas = {};
       var groupedMap = {};
@@ -4451,6 +4656,7 @@
         
         if (stat.toLowerCase().includes('pending') || stat === 'Pending' || stat === '' || !d.status) {
           pendingCount++;
+          if ((fromDt || toDt) && !isDateInFilter(d.date, '', 'ALL', '', fromDt, toDt, true)) continue;
           var custObj = findCustomerByName(custName);
           var custArea = d.area || (custObj ? custObj.area : '') || '';
           var custShift = d.shift || (custObj ? custObj.shift : '') || 'Morning';
@@ -4789,11 +4995,119 @@
       showAppToast(selectedTags.length + ' টি গরুতে রেশন সফলভাবে সেভ হয়েছে!');
     };
 
-    window.showCustomerLedger = function(encName) {
+    window._activeLedgerExport = null;
+
+    window.applyLedgerDateFilter = function() {
+      if (window.activeLedgerCustomerName) {
+        showCustomerLedger(encodeURIComponent(window.activeLedgerCustomerName), true);
+      }
+    };
+
+    window.clearLedgerDateFilter = function() {
+      if (getEl('ledgerFromDate')) getEl('ledgerFromDate').value = '';
+      if (getEl('ledgerToDate')) getEl('ledgerToDate').value = '';
+      if (window.activeLedgerCustomerName) {
+        showCustomerLedger(encodeURIComponent(window.activeLedgerCustomerName), true);
+      }
+    };
+
+    window.exportCustomerLedger = function(format) {
+      var data = window._activeLedgerExport;
+      if (!data || !data.rows || data.rows.length === 0) {
+        return showAppToast('এক্সপোর্ট করার মতো কোনো খাতার তথ্য নেই!');
+      }
+      var exportData = [["Date", "Description", "Bill Amount (Rs)", "Paid (Rs)", "Balance Due (Rs)"]];
+      data.rows.forEach(function(ev) {
+        exportData.push([ev.date, ev.desc, ev.bill, ev.paid, ev.cumDue]);
+      });
+      exportData.push(["SUMMARY", data.periodLabel, "Bill: Rs " + data.totalBill, "Paid: Rs " + data.totalPaid, "Closing Due: Rs " + data.closingDue]);
+      var safeName = data.custName.replace(/[^a-zA-Z0-9\u0980-\u09FF]+/g, '_');
+      var fileName = "Customer_Ledger_" + safeName + "_" + data.fileTag;
+      downloadTableExport(format, exportData, fileName, "Customer Ledger - " + data.custName + (data.phone ? " (" + data.phone + ")" : ""), data.periodLabel, "#e8f5e9");
+    };
+
+    window.downloadActiveInvoice = function(format) {
+      var titleEl = getEl('invMainDocTitle');
+      var detailsEl = getEl('invoiceDetails');
+      var printArea = getEl('invoicePrintArea');
+      if (!detailsEl || !printArea) return;
+
+      var docTitle = (titleEl ? titleEl.innerText : 'Invoice').trim();
+      var safeTag = docTitle.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Invoice';
+      var fileName = "Nanda_Dairy_And_Agro_" + safeTag + "_" + new Date().toISOString().split('T')[0];
+
+      if (format === 'doc') {
+        var clone = printArea.cloneNode(true);
+        var wm = clone.querySelector('.invoice-watermark');
+        if (wm) wm.remove();
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>" + docTitle + "</title><style>body{font-family:Segoe UI,sans-serif;font-size:13px;} table{border-collapse:collapse;width:100%;margin-top:8px;} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;} th{background:#e8f5e9;}</style></head><body>" + clone.innerHTML + "</body></html>";
+        var blob = new Blob(['\uFEFF' + docHtml], { type: 'application/msword;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName + '.doc';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+        showAppToast('ইনভয়েস Word ফরম্যাটে ডাউনলোড হয়েছে!');
+        return;
+      }
+
+      if (format === 'csv') {
+        var rows = [["Nanda Dairy And Agro", docTitle]];
+        var tables = detailsEl.querySelectorAll('table');
+        if (tables.length > 0) {
+          var topDiv = detailsEl.firstElementChild;
+          if (topDiv && topDiv.tagName !== 'TABLE') {
+            var topTxt = topDiv.innerText.replace(/\s+/g, ' ').trim();
+            if (topTxt) rows.push(["Info", topTxt]);
+          }
+          tables.forEach(function(tbl, tIdx) {
+            if (tIdx > 0) rows.push([""]);
+            var trs = tbl.querySelectorAll('tr');
+            trs.forEach(function(tr) {
+              var cells = [];
+              tr.querySelectorAll('th, td').forEach(function(td) {
+                cells.push(td.innerText.replace(/\s+/g, ' ').trim());
+              });
+              if (cells.length > 0) rows.push(cells);
+            });
+          });
+          var lastDiv = detailsEl.lastElementChild;
+          if (lastDiv && lastDiv.tagName !== 'TABLE' && lastDiv !== topDiv) {
+            lastDiv.innerText.split('\n').forEach(function(line) {
+              var cl = line.trim();
+              if (cl) rows.push(["Summary", cl]);
+            });
+          }
+        } else {
+          detailsEl.innerText.split('\n').forEach(function(line) {
+            var cl = line.trim();
+            if (cl) rows.push([cl]);
+          });
+        }
+        downloadTableExport('csv', rows, fileName, docTitle, '', '#e8f5e9');
+        showAppToast('ইনভয়েস Excel (CSV) ফরম্যাটে ডাউনলোড হয়েছে!');
+      }
+    };
+
+    window.showCustomerLedger = function(encName, preserveFilter) {
       var custName = decodeURIComponent(encName).trim();
+      var isSameCust = (window.activeLedgerCustomerName === custName);
       window.activeLedgerCustomerName = custName;
       document.body.setAttribute('data-print', 'ledger');
-      
+
+      if (!preserveFilter && !isSameCust) {
+        if (getEl('ledgerFromDate')) getEl('ledgerFromDate').value = '';
+        if (getEl('ledgerToDate')) getEl('ledgerToDate').value = '';
+      }
+      var fromDt = getEl('ledgerFromDate') ? getEl('ledgerFromDate').value : '';
+      var toDt = getEl('ledgerToDate') ? getEl('ledgerToDate').value : '';
+      var hasRange = Boolean(fromDt || toDt);
+      var periodLbl = hasRange ? getPeriodLabel('', 'ALL', '', fromDt, toDt) : 'সকল সময় (ALL DATA)';
+      var fileTag = hasRange ? getPeriodFileTag('', 'ALL', '', fromDt, toDt) : 'ALL';
+
       var custLower = custName.toLowerCase();
       var cPhone = '', cArea = '', cAddr = '', opDue = 0;
 
@@ -4815,10 +5129,8 @@
       }
 
       var events = [];
-      var totalBillAmount = opDue, totalPaidAmount = 0;
-
       if (opDue > 0) {
-        events.push({ date: 'শুরু', desc: 'প্রাথমিক বকেয়া', bill: opDue, paid: 0, netDiff: opDue, isOpening: true, timestamp: 0 });
+        events.push({ date: 'শুরু', dateISO: '', desc: 'প্রাথমিক বকেয়া', bill: opDue, paid: 0, netDiff: opDue, isOpening: true, timestamp: 0 });
       }
 
       for (var k in farmStore.sales) {
@@ -4837,10 +5149,9 @@
           var initialPaid = Math.max(0, bCurPaid - subsequentSum);
 
           if (bTot > 0 || initialPaid > 0) {
-            totalBillAmount += bTot; 
-            totalPaidAmount += initialPaid;
             events.push({ 
-              date: formatDateBR(s.date), 
+              date: formatDateBR(s.date),
+              dateISO: normalizeDateISO(s.date),
               desc: (s.item || 'পণ্য') + (s.qty ? ' (' + s.qty + ')' : ''), 
               bill: bTot, 
               paid: initialPaid, 
@@ -4853,9 +5164,10 @@
 
           pList.forEach(function(p, pIdx) {
             var pAmt = Number(p.amount) || 0; 
-            totalPaidAmount += pAmt;
+            var pDtStr = p.date || s.date;
             events.push({ 
-              date: formatDateBR(p.date || s.date), 
+              date: formatDateBR(pDtStr),
+              dateISO: normalizeDateISO(pDtStr),
               desc: '💳 বকেয়া জমা (' + (p.note || 'ক্যাশ') + ')', 
               bill: 0, 
               paid: pAmt, 
@@ -4863,7 +5175,7 @@
               isPayment: true, 
               payObj: p, 
               saleKey: k, 
-              timestamp: parseDateToTime(p.date || s.date) + (pIdx + 1) 
+              timestamp: parseDateToTime(pDtStr) + (pIdx + 1) 
             });
           });
         }
@@ -4872,23 +5184,74 @@
       events.sort(function(a, b) { return a.timestamp - b.timestamp; });
       var runningBalance = 0;
       events.forEach(function(ev) { runningBalance += ev.netDiff; ev.cumDue = Math.max(0, runningBalance); });
-      events.reverse();
 
-      getEl('ledgerCustSub').innerHTML = 'গ্রাহক: <strong>' + custName + '</strong> ' + (cPhone ? '| 📞 ' + cPhone : '') + (!isCustomerWhatsappAllowed(custName) ? ' <span class="badge" style="background:#eceff1; color:#607d8b;">🔕 WhatsApp বন্ধ</span>' : '');
+      var displayEvents = [];
+      var totalBillAmount = 0, totalPaidAmount = 0, closingDue = 0;
+
+      if (hasRange) {
+        var carryForward = 0;
+        events.forEach(function(ev) {
+          if (ev.isOpening || (fromDt && ev.dateISO && ev.dateISO < fromDt)) {
+            carryForward = ev.cumDue;
+            return;
+          }
+          if (toDt && ev.dateISO && ev.dateISO > toDt) return;
+          displayEvents.push(ev);
+          totalBillAmount += Number(ev.bill) || 0;
+          totalPaidAmount += Number(ev.paid) || 0;
+        });
+        if (carryForward > 0) {
+          displayEvents.unshift({
+            date: fromDt ? formatDateBR(fromDt) : 'শুরু',
+            dateISO: fromDt || '',
+            desc: 'পূর্বের জের (Brought Forward)',
+            bill: carryForward,
+            paid: 0,
+            netDiff: carryForward,
+            cumDue: carryForward,
+            isOpening: true,
+            timestamp: -1
+          });
+        }
+        closingDue = displayEvents.length > 0 ? displayEvents[displayEvents.length - 1].cumDue : carryForward;
+      } else {
+        displayEvents = events.slice();
+        events.forEach(function(ev) {
+          totalBillAmount += Number(ev.bill) || 0;
+          totalPaidAmount += Number(ev.paid) || 0;
+        });
+        closingDue = Math.max(0, totalBillAmount - totalPaidAmount);
+      }
+
+      var exportRowsChrono = displayEvents.slice();
+      displayEvents.reverse();
+
+      window._activeLedgerExport = {
+        custName: custName,
+        phone: cPhone,
+        periodLabel: periodLbl,
+        fileTag: fileTag,
+        totalBill: totalBillAmount,
+        totalPaid: totalPaidAmount,
+        closingDue: closingDue,
+        rows: exportRowsChrono
+      };
+
+      getEl('ledgerCustSub').innerHTML = 'গ্রাহক: <strong>' + custName + '</strong> ' + (cPhone ? '| 📞 ' + cPhone : '') + (hasRange ? ' | 📅 <strong>' + periodLbl + '</strong>' : '') + (!isCustomerWhatsappAllowed(custName) ? ' <span class="badge" style="background:#eceff1; color:#607d8b;">🔕 WhatsApp বন্ধ</span>' : '');
       getEl('ledgerTotalBill').innerText = '₹ ' + totalBillAmount.toLocaleString();
       getEl('ledgerTotalPaid').innerText = '₹ ' + totalPaidAmount.toLocaleString();
-      getEl('ledgerTotalDue').innerText = '₹ ' + Math.max(0, totalBillAmount - totalPaidAmount).toLocaleString();
+      getEl('ledgerTotalDue').innerText = '₹ ' + closingDue.toLocaleString();
 
       if (getEl('ledgerPayDate')) getEl('ledgerPayDate').value = new Date().toISOString().split('T')[0];
       if (getEl('ledgerPayAmount')) getEl('ledgerPayAmount').value = '';
       if (getEl('ledgerPayNote')) getEl('ledgerPayNote').value = '';
 
       var tbody = getEl('ledgerTableBody');
-      if (events.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">কোনো রেকর্ড নেই।</td></tr>';
+      if (displayEvents.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">এই সময়ে কোনো রেকর্ড নেই।</td></tr>';
       } else {
         var html = '';
-        events.forEach(function(ev) {
+        displayEvents.forEach(function(ev) {
           if (ev.isOpening) {
             html += '<tr style="background:#fff9c4;"><td>' + ev.date + '</td><td><strong>' + ev.desc + '</strong></td><td>₹ ' + ev.bill + '</td><td>₹ 0</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showLedgerEntryInvoice(\'' + encodeURIComponent(custName) + '\', \'' + encodeURIComponent(ev.date) + '\', \'' + encodeURIComponent(ev.desc) + '\', ' + ev.bill + ', 0, ' + ev.cumDue + ', \'\')">📄 Invoice</button></td></tr>';
           } else if (ev.isSale) {
@@ -4986,7 +5349,7 @@
       setInvoiceWhatsAppPayload({
         name: d.name,
         phone: cPhone,
-        text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy & Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy And Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
@@ -5025,7 +5388,7 @@
       setInvoiceWhatsAppPayload({
         name: custName,
         phone: cPhone,
-        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
@@ -5264,9 +5627,14 @@
     function renderVaccineTable() {
       var body = getEl('vaccineTableBody');
       if (!body) return;
+      var fromDt = getEl('vacFromDate') ? getEl('vacFromDate').value : '';
+      var toDt = getEl('vacToDate') ? getEl('vacToDate').value : '';
       var list = [];
       for (var k in farmStore.vaccine) {
-        if (farmStore.vaccine[k]) list.push({ key: k, data: farmStore.vaccine[k] });
+        var v = farmStore.vaccine[k];
+        if (!v) continue;
+        if ((fromDt || toDt) && !isDateInFilter(v.date, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push({ key: k, data: v });
       }
       list.sort(function(a, b) {
         return parseDateToTime(b.data.date) - parseDateToTime(a.data.date);
@@ -5380,7 +5748,7 @@
       
       var historyHtml = '<div style="font-family:sans-serif; padding:15px;">';
       historyHtml += '<div style="text-align:center; border-bottom:2px solid #1b5e20; padding-bottom:10px; margin-bottom:15px;">';
-      historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy & Agro</h2>';
+      historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy And Agro</h2>';
       historyHtml += '<p style="font-size:13px; font-weight:bold; margin:3px 0;">Digital Health Passport & Vaccination Passbook</p>';
       historyHtml += '</div>';
 
@@ -5406,7 +5774,7 @@
         }
       }
       historyHtml += '</table>';
-      historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy & Agro</strong></p></div>';
+      historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy And Agro</strong></p></div>';
       historyHtml += '</div>';
 
       var modal = getEl('digitalPassportModal');
@@ -5430,9 +5798,14 @@
     function renderDewormTable() {
       var body = getEl('dewormTableBody');
       if (!body) return;
+      var fromDt = getEl('dewormFromDate') ? getEl('dewormFromDate').value : '';
+      var toDt = getEl('dewormToDate') ? getEl('dewormToDate').value : '';
       var list = [];
       for (var k in farmStore.deworm) {
-        if (farmStore.deworm[k]) list.push({ key: k, data: farmStore.deworm[k] });
+        var dw = farmStore.deworm[k];
+        if (!dw) continue;
+        if ((fromDt || toDt) && !isDateInFilter(dw.date, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push({ key: k, data: dw });
       }
       list.sort(function(a, b) {
         return parseDateToTime(b.data.date) - parseDateToTime(a.data.date);
@@ -5880,6 +6253,8 @@
     window.currentFeedYear = "";
     window.currentFeedMonth = "";
     window.specificFeedDate = "";
+    window.customFeedFrom = "";
+    window.customFeedTo = "";
 
     window.initFeedFilters = function() {
       if (!window.currentFeedYear) {
@@ -5910,7 +6285,7 @@
       ];
       var html = '';
       months.forEach(function(m) {
-        var isActive = (m.val === window.currentFeedMonth) && !window.specificFeedDate;
+        var isActive = (m.val === window.currentFeedMonth) && !window.specificFeedDate && !window.customFeedFrom && !window.customFeedTo;
         var bg = isActive ? 'var(--primary)' : '#e0e0e0';
         var color = isActive ? 'white' : '#333';
         html += '<button onclick="setFeedMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + bg + '; color:' + color + '; min-width:60px; transition:0.2s;">' + m.name + '</button>';
@@ -5921,7 +6296,22 @@
     window.setFeedMonth = function(mVal) {
       window.currentFeedMonth = mVal;
       window.specificFeedDate = "";
+      window.customFeedFrom = "";
+      window.customFeedTo = "";
       if (getEl('feedFilterDate')) getEl('feedFilterDate').value = "";
+      if (getEl('feedFromDate')) getEl('feedFromDate').value = "";
+      if (getEl('feedToDate')) getEl('feedToDate').value = "";
+      renderFeedMonthTabs();
+      renderFeedTable();
+    };
+
+    window.applyFeedCustomRange = function() {
+      window.customFeedFrom = getEl('feedFromDate') ? getEl('feedFromDate').value : "";
+      window.customFeedTo = getEl('feedToDate') ? getEl('feedToDate').value : "";
+      if (window.customFeedFrom || window.customFeedTo) {
+        window.specificFeedDate = "";
+        if (getEl('feedFilterDate')) getEl('feedFilterDate').value = "";
+      }
       renderFeedMonthTabs();
       renderFeedTable();
     };
@@ -5929,6 +6319,10 @@
     window.applyFeedFilter = function() {
       if (getEl('feedFilterYear')) window.currentFeedYear = getEl('feedFilterYear').value;
       var d = getEl('feedFilterDate') ? getEl('feedFilterDate').value : "";
+      window.customFeedFrom = "";
+      window.customFeedTo = "";
+      if (getEl('feedFromDate')) getEl('feedFromDate').value = "";
+      if (getEl('feedToDate')) getEl('feedToDate').value = "";
       if (d) {
         window.specificFeedDate = d;
         var dateObj = new Date(d);
@@ -5944,8 +6338,12 @@
 
     window.clearFeedDateFilter = function() {
       if (getEl('feedFilterDate')) getEl('feedFilterDate').value = "";
+      if (getEl('feedFromDate')) getEl('feedFromDate').value = "";
+      if (getEl('feedToDate')) getEl('feedToDate').value = "";
       if (getEl('feedSearchTag')) getEl('feedSearchTag').value = "";
       window.specificFeedDate = "";
+      window.customFeedFrom = "";
+      window.customFeedTo = "";
       renderFeedMonthTabs();
       renderFeedTable();
     };
@@ -5964,12 +6362,7 @@
       for (var k in farmStore.feedRations) {
         var r = farmStore.feedRations[k];
         if (!r || !r.date) continue;
-        var match = false;
-        if (targetDate) {
-          if (r.date === targetDate) match = true;
-        } else {
-          if (r.date.substring(0, 4) === targetYear && r.date.substring(5, 7) === targetMonth) match = true;
-        }
+        var match = isDateInFilter(r.date, targetYear, targetMonth, targetDate, window.customFeedFrom, window.customFeedTo, false);
         if (match && (!searchTag || (r.cowTag || '').toLowerCase().includes(searchTag))) {
           list.push(r);
         }
@@ -5994,39 +6387,9 @@
         ]);
       });
 
-      var fileName = "Feed_Record_" + (targetDate ? targetDate : (targetYear + "_" + targetMonth));
-
-      if (format === 'csv') {
-        var csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) { csvContent += rowArray.join(",") + "\r\n"; });
-        var link = document.createElement("a");
-        link.setAttribute("href", encodeURI(csvContent));
-        link.setAttribute("download", fileName + ".csv");
-        document.body.appendChild(link); link.click(); document.body.removeChild(link);
-      } else if (format === 'txt') {
-        var txtContent = "data:text/plain;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) { txtContent += rowArray.join(" \t ") + "\r\n"; });
-        var link = document.createElement("a");
-        link.setAttribute("href", encodeURI(txtContent));
-        link.setAttribute("download", fileName + ".txt");
-        document.body.appendChild(link); link.click(); document.body.removeChild(link);
-      } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Feed Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Cattle Feeding Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(rowArray, idx) {
-          docHtml += "<tr>";
-          rowArray.forEach(function(cell) {
-            if (idx === 0) docHtml += "<th style='padding:6px; background:#e8f5e9;'>" + cell + "</th>";
-            else docHtml += "<td style='padding:6px;'>" + cell + "</td>";
-          });
-          docHtml += "</tr>";
-        });
-        docHtml += "</table></body></html>";
-        var blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement("a");
-        link.href = url; link.download = fileName + ".doc";
-        document.body.appendChild(link); link.click(); document.body.removeChild(link);
-      }
+      var fileName = "Feed_Record_" + getPeriodFileTag(targetYear, targetMonth, targetDate, window.customFeedFrom, window.customFeedTo);
+      var periodLbl = getPeriodLabel(targetYear, targetMonth, targetDate, window.customFeedFrom, window.customFeedTo);
+      downloadTableExport(format, exportData, fileName, "Cattle Feeding Record", periodLbl, "#e8f5e9");
     };
 
     window.toggleSubFeed = function(subId, btnEl) {
@@ -6052,7 +6415,7 @@
       if (!window.currentFeedYear) initFeedFilters();
       var yr = window.currentFeedYear;
       var mn = window.currentFeedMonth;
-      var prefix = yr + '-' + mn;
+      var periodLbl = getPeriodLabel(yr, mn, window.specificFeedDate, window.customFeedFrom, window.customFeedTo);
       var tagUp = tag.toUpperCase();
       var cowInfo = findCattleByTag(tag);
 
@@ -6061,7 +6424,7 @@
       for (var k in farmStore.feedRations) {
         var r = farmStore.feedRations[k];
         if (!r || (r.cowTag || '').trim().toUpperCase() !== tagUp) continue;
-        if ((r.date || '').startsWith(prefix)) {
+        if (isDateInFilter(r.date, yr, mn, window.specificFeedDate, window.customFeedFrom, window.customFeedTo, false)) {
           items.push(r);
           totPellet += Number(r.pellet) || 0;
           totGreen += Number(r.greenFodder) || 0;
@@ -6072,13 +6435,13 @@
       }
 
       if (items.length === 0) {
-        return showAppToast(mn + '/' + yr + ' মাসে ' + tag + '-এর কোনো খাদ্য রেকর্ড পাওয়া যায়নি।');
+        return showAppToast(periodLbl + ' সময়ে ' + tag + '-এর কোনো খাদ্য রেকর্ড পাওয়া যায়নি।');
       }
 
       var monthMilkL = 0;
       for (var mk in farmStore.milk) {
         var m = farmStore.milk[mk];
-        if (m && (m.cow || '').trim().toUpperCase() === tagUp && (m.date || '').startsWith(prefix)) {
+        if (m && (m.cow || '').trim().toUpperCase() === tagUp && isDateInFilter(m.date, yr, mn, window.specificFeedDate, window.customFeedFrom, window.customFeedTo, false)) {
           monthMilkL += Number(m.liters) || 0;
         }
       }
@@ -6088,7 +6451,7 @@
 
       document.body.setAttribute('data-print', 'invoice');
       setInvoiceWhatsAppPayload(null);
-      getEl('invMainDocTitle').innerText = 'মাসিক গরুর খাদ্য বিল / MONTHLY CATTLE FEED STATEMENT (' + mn + '/' + yr + ')';
+      getEl('invMainDocTitle').innerText = 'গরুর খাদ্য বিল / CATTLE FEED STATEMENT (' + periodLbl + ')';
 
       var rowsHtml = '';
       items.forEach(function(it) {
@@ -6098,7 +6461,7 @@
       getEl('invoiceDetails').innerHTML =
         '<div style="display:flex; justify-content:space-between; margin-bottom:12px;">' +
           '<div><strong>Cattle Tag ID:</strong> 🐄 ' + tag + '<br>জাত: ' + (cowInfo ? (cowInfo.breed || '-') : '-') + ' | স্ট্যাটাস: ' + (cowInfo ? (cowInfo.status || '-') : '-') + '</div>' +
-          '<div style="text-align:right;">বিলের মাস: <strong>' + mn + '/' + yr + '</strong><br>মোট এন্ট্রি: ' + items.length + ' টি</div>' +
+          '<div style="text-align:right;">সময়কাল: <strong>' + periodLbl + '</strong><br>মোট এন্ট্রি: ' + items.length + ' টি</div>' +
         '</div>' +
         '<table class="invoice-table" style="border:1px solid #ddd; width:100%; min-width:unset;">' +
           '<thead><tr style="background:#e8f5e9;"><th>তারিখ</th><th>ফিড (রেট)</th><th>ঘাস / খড়</th><th>সাপ্লিমেন্ট</th><th style="text-align:right;">মোট খরচ</th></tr></thead>' +
@@ -6127,12 +6490,10 @@
       var searchTag = (getEl('feedSearchTag') ? getEl('feedSearchTag').value : '').trim().toLowerCase();
 
       var monthMilkMap = {};
-      var milkPrefix = targetYear + '-' + targetMonth;
       for (var mk in farmStore.milk) {
         var m = farmStore.milk[mk];
         if (!m || !m.cow || !m.date) continue;
-        var mMatch = targetDate ? (m.date === targetDate) : m.date.startsWith(milkPrefix);
-        if (mMatch) {
+        if (isDateInFilter(m.date, targetYear, targetMonth, targetDate, window.customFeedFrom, window.customFeedTo, false)) {
           var mTag = m.cow.trim().toUpperCase();
           monthMilkMap[mTag] = (monthMilkMap[mTag] || 0) + (Number(m.liters) || 0);
         }
@@ -6142,15 +6503,7 @@
       for (var k in farmStore.feedRations) {
         var r = farmStore.feedRations[k];
         if (!r || !r.date) continue;
-        var dateMatch = false;
-        if (targetDate) {
-          if (r.date === targetDate) dateMatch = true;
-        } else {
-          if (r.date.substring(0, 4) === targetYear && r.date.substring(5, 7) === targetMonth) {
-            dateMatch = true;
-          }
-        }
-        if (!dateMatch) continue;
+        if (!isDateInFilter(r.date, targetYear, targetMonth, targetDate, window.customFeedFrom, window.customFeedTo, false)) continue;
 
         var rawTag = (r.cowTag || '-').trim();
         if (searchTag && !rawTag.toLowerCase().includes(searchTag)) continue;
@@ -6252,6 +6605,8 @@
     window.currentExpYear = "";
     window.currentExpMonth = "";
     window.specificExpDate = "";
+    window.customExpFrom = "";
+    window.customExpTo = "";
 
     window.initExpenseFilters = function() {
       if (!window.currentExpYear) {
@@ -6282,7 +6637,7 @@
       ];
       var html = '';
       months.forEach(function(m) {
-        var isActive = (m.val === window.currentExpMonth) && !window.specificExpDate;
+        var isActive = (m.val === window.currentExpMonth) && !window.specificExpDate && !window.customExpFrom && !window.customExpTo;
         var bg = isActive ? 'var(--primary)' : '#e0e0e0';
         var color = isActive ? 'white' : '#333';
         html += '<button onclick="setExpenseMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + bg + '; color:' + color + '; min-width:60px; transition:0.2s;">' + m.name + '</button>';
@@ -6293,7 +6648,22 @@
     window.setExpenseMonth = function(mVal) {
       window.currentExpMonth = mVal;
       window.specificExpDate = "";
+      window.customExpFrom = "";
+      window.customExpTo = "";
       if (getEl('expFilterDate')) getEl('expFilterDate').value = "";
+      if (getEl('expFromDate')) getEl('expFromDate').value = "";
+      if (getEl('expToDate')) getEl('expToDate').value = "";
+      renderExpenseMonthTabs();
+      renderGroupedExpenseTable();
+    };
+
+    window.applyExpenseCustomRange = function() {
+      window.customExpFrom = getEl('expFromDate') ? getEl('expFromDate').value : "";
+      window.customExpTo = getEl('expToDate') ? getEl('expToDate').value : "";
+      if (window.customExpFrom || window.customExpTo) {
+        window.specificExpDate = "";
+        if (getEl('expFilterDate')) getEl('expFilterDate').value = "";
+      }
       renderExpenseMonthTabs();
       renderGroupedExpenseTable();
     };
@@ -6301,6 +6671,10 @@
     window.applyExpenseFilter = function() {
       if (getEl('expFilterYear')) window.currentExpYear = getEl('expFilterYear').value;
       var d = getEl('expFilterDate') ? getEl('expFilterDate').value : "";
+      window.customExpFrom = "";
+      window.customExpTo = "";
+      if (getEl('expFromDate')) getEl('expFromDate').value = "";
+      if (getEl('expToDate')) getEl('expToDate').value = "";
       if (d) {
         window.specificExpDate = d;
         var dateObj = new Date(d);
@@ -6316,7 +6690,11 @@
 
     window.clearExpenseDateFilter = function() {
       if (getEl('expFilterDate')) getEl('expFilterDate').value = "";
+      if (getEl('expFromDate')) getEl('expFromDate').value = "";
+      if (getEl('expToDate')) getEl('expToDate').value = "";
       window.specificExpDate = "";
+      window.customExpFrom = "";
+      window.customExpTo = "";
       renderExpenseMonthTabs();
       renderGroupedExpenseTable();
     };
@@ -6412,14 +6790,14 @@
       if (!window.currentExpYear) initExpenseFilters();
       var yr = window.currentExpYear;
       var mn = window.currentExpMonth;
-      var prefix = yr + '-' + mn;
+      var periodLbl = getPeriodLabel(yr, mn, window.specificExpDate, window.customExpFrom, window.customExpTo);
       var items = [];
       var catTotals = {};
       var grandTotal = 0;
 
       for (var k in farmStore.expenses) {
         var e = farmStore.expenses[k];
-        if (e && (e.date || '').startsWith(prefix)) {
+        if (e && isDateInFilter(e.date, yr, mn, window.specificExpDate, window.customExpFrom, window.customExpTo, false)) {
           items.push(e);
           var c = e.category || 'Other';
           var amt = Number(e.amount) || 0;
@@ -6428,13 +6806,13 @@
         }
       }
       if (items.length === 0) {
-        return showAppToast(mn + '/' + yr + ' মাসে কোনো খরচের রেকর্ড পাওয়া যায়নি।');
+        return showAppToast(periodLbl + ' সময়ে কোনো খরচের রেকর্ড পাওয়া যায়নি।');
       }
       items.sort(function(a, b) { return parseDateToTime(a.date) - parseDateToTime(b.date); });
 
       document.body.setAttribute('data-print', 'invoice');
       setInvoiceWhatsAppPayload(null);
-      getEl('invMainDocTitle').innerText = 'মাসিক খরচ রিপোর্ট / MONTHLY EXPENSE STATEMENT (' + mn + '/' + yr + ')';
+      getEl('invMainDocTitle').innerText = 'খরচ রিপোর্ট / EXPENSE STATEMENT (' + periodLbl + ')';
 
       var catRows = '';
       for (var cat in catTotals) {
@@ -6478,14 +6856,7 @@
       for (var k in farmStore.expenses) {
         var e = farmStore.expenses[k];
         if (!e || !e.date) continue;
-        var match = false;
-        if (targetDate) {
-          if (e.date === targetDate) match = true;
-        } else {
-          if (e.date.substring(0, 4) === targetYear && e.date.substring(5, 7) === targetMonth) {
-            match = true;
-          }
-        }
+        var match = isDateInFilter(e.date, targetYear, targetMonth, targetDate, window.customExpFrom, window.customExpTo, false);
         if (match && (!catFilter || e.category === catFilter)) {
           var txt = ((e.title || '') + ' ' + (e.vendor || '')).toLowerCase();
           if (!searchQ || txt.includes(searchQ)) list.push(e);
@@ -6511,52 +6882,9 @@
         ]);
       });
 
-      var fileName = "Expense_Record_" + (targetDate ? targetDate : (targetYear + "_" + targetMonth));
-
-      if (format === 'csv') {
-        var csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) {
-          csvContent += rowArray.join(",") + "\r\n";
-        });
-        var encodedUri = encodeURI(csvContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'txt') {
-        var txtContent = "data:text/plain;charset=utf-8,\uFEFF";
-        exportData.forEach(function(rowArray) {
-          txtContent += rowArray.join(" \t ") + "\r\n";
-        });
-        var encodedUri = encodeURI(txtContent);
-        var link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", fileName + ".txt");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Expense Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Expense Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
-        exportData.forEach(function(rowArray, idx) {
-          docHtml += "<tr>";
-          rowArray.forEach(function(cell) {
-            if (idx === 0) docHtml += "<th style='padding:8px; background:#ffebee;'>" + cell + "</th>";
-            else docHtml += "<td style='padding:8px;'>" + cell + "</td>";
-          });
-          docHtml += "</tr>";
-        });
-        docHtml += "</table></body></html>";
-        var blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement("a");
-        link.href = url;
-        link.download = fileName + ".doc";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      var fileName = "Expense_Record_" + getPeriodFileTag(targetYear, targetMonth, targetDate, window.customExpFrom, window.customExpTo);
+      var periodLbl = getPeriodLabel(targetYear, targetMonth, targetDate, window.customExpFrom, window.customExpTo);
+      downloadTableExport(format, exportData, fileName, "Expense Record", periodLbl, "#ffebee");
     };
 
     window.toggleExpenseDate = function(safeDt) {
@@ -6641,14 +6969,7 @@
         var amt = Number(e.amount) || 0;
         totalExpAll += amt;
 
-        var inPeriod = false;
-        if (targetDate) {
-          if (dtISO === targetDate) inPeriod = true;
-        } else if (dtISO) {
-          if (dtISO.substring(0, 4) === targetYear && dtISO.substring(5, 7) === targetMonth) {
-            inPeriod = true;
-          }
-        }
+        var inPeriod = isDateInFilter(dtISO, targetYear, targetMonth, targetDate, window.customExpFrom, window.customExpTo, false);
 
         if (inPeriod) {
           monthTotal += amt;
@@ -7225,7 +7546,7 @@
           var fCol = daysLeft <= 5 ? '#c62828' : (daysLeft <= 10 ? '#e65100' : '#1b5e20');
           fBanner.innerHTML = '<div style="background:' + fBg + '; border:1px solid ' + fCol + '; border-radius:8px; padding:10px 14px; font-size:13px; color:' + fCol + '; font-weight:600; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">' +
             '<span>🌾 গো-খাদ্য পূর্বাভাস (Feed Forecast): বর্তমান ফিড স্টক <strong>' + feedStockKg.toFixed(1) + ' kg</strong> (দৈনিক গড় খরচ: ' + avgDailyFeed.toFixed(1) + ' kg/দিন)</span>' +
-            '<span>⏳ আনুমানিক চলবে: <strong style="font-size:14.5px;">প্রায় ' + daysLeft + ' দিন</strong></span>' +
+            '<span>⏳ আনুমানিক চলবে: <strong style="font-size:14.5px;">প্রায় ' + daysLeft + ' দিন</strong></span>' +
           '</div>';
         } else {
           fBanner.innerHTML = '';
@@ -7353,7 +7674,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -7366,6 +7687,8 @@
     window.currentStkLogYear = "";
     window.currentStkLogMonth = "";
     window.specificStkLogDate = "";
+    window.customStkLogFrom = "";
+    window.customStkLogTo = "";
 
     window.initStockLogFilters = function() {
       if (!window.currentStkLogYear) {
@@ -7390,7 +7713,7 @@
       if (!tc) return;
       var months = [{val:'01',name:'Jan'},{val:'02',name:'Feb'},{val:'03',name:'Mar'},{val:'04',name:'Apr'},{val:'05',name:'May'},{val:'06',name:'Jun'},{val:'07',name:'Jul'},{val:'08',name:'Aug'},{val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentStkLogMonth) && !window.specificStkLogDate;
+        var act = (m.val === window.currentStkLogMonth) && !window.specificStkLogDate && !window.customStkLogFrom && !window.customStkLogTo;
         return '<button onclick="setStockLogMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px;">' + m.name + '</button>';
       }).join('');
     };
@@ -7398,7 +7721,22 @@
     window.setStockLogMonth = function(mVal) {
       window.currentStkLogMonth = mVal;
       window.specificStkLogDate = "";
+      window.customStkLogFrom = "";
+      window.customStkLogTo = "";
       if (getEl('stkLogFilterDate')) getEl('stkLogFilterDate').value = "";
+      if (getEl('stkLogFromDate')) getEl('stkLogFromDate').value = "";
+      if (getEl('stkLogToDate')) getEl('stkLogToDate').value = "";
+      renderStockLogMonthTabs();
+      renderStockLogTable();
+    };
+
+    window.applyStockLogCustomRange = function() {
+      window.customStkLogFrom = getEl('stkLogFromDate') ? getEl('stkLogFromDate').value : "";
+      window.customStkLogTo = getEl('stkLogToDate') ? getEl('stkLogToDate').value : "";
+      if (window.customStkLogFrom || window.customStkLogTo) {
+        window.specificStkLogDate = "";
+        if (getEl('stkLogFilterDate')) getEl('stkLogFilterDate').value = "";
+      }
       renderStockLogMonthTabs();
       renderStockLogTable();
     };
@@ -7406,6 +7744,10 @@
     window.applyStockLogFilter = function() {
       if (getEl('stkLogFilterYear')) window.currentStkLogYear = getEl('stkLogFilterYear').value;
       var d = getEl('stkLogFilterDate') ? getEl('stkLogFilterDate').value : "";
+      window.customStkLogFrom = "";
+      window.customStkLogTo = "";
+      if (getEl('stkLogFromDate')) getEl('stkLogFromDate').value = "";
+      if (getEl('stkLogToDate')) getEl('stkLogToDate').value = "";
       if (d) {
         window.specificStkLogDate = d;
         var doj = new Date(d);
@@ -7421,7 +7763,11 @@
 
     window.clearStockLogDateFilter = function() {
       if (getEl('stkLogFilterDate')) getEl('stkLogFilterDate').value = "";
+      if (getEl('stkLogFromDate')) getEl('stkLogFromDate').value = "";
+      if (getEl('stkLogToDate')) getEl('stkLogToDate').value = "";
       window.specificStkLogDate = "";
+      window.customStkLogFrom = "";
+      window.customStkLogTo = "";
       renderStockLogMonthTabs();
       renderStockLogTable();
     };
@@ -7436,8 +7782,7 @@
       for (var k in farmStore.stockLogs) {
         var l = farmStore.stockLogs[k];
         if (!l || !l.date) continue;
-        var match = dt ? (l.date === dt) : (l.date.substring(0, 4) === yr && l.date.substring(5, 7) === mn);
-        if (match) list.push({ key: k, data: l });
+        if (isDateInFilter(l.date, yr, mn, dt, window.customStkLogFrom, window.customStkLogTo, false)) list.push({ key: k, data: l });
       }
       list.sort(function(a, b) { return parseDateToTime(b.data.date) - parseDateToTime(a.data.date); });
 
@@ -7471,30 +7816,16 @@
       for (var k in farmStore.stockLogs) {
         var l = farmStore.stockLogs[k];
         if (!l || !l.date) continue;
-        var match = dt ? (l.date === dt) : (l.date.substring(0, 4) === yr && l.date.substring(5, 7) === mn);
-        if (match) list.push(l);
+        if (isDateInFilter(l.date, yr, mn, dt, window.customStkLogFrom, window.customStkLogTo, false)) list.push(l);
       }
-      if (list.length === 0) return showAppToast('এই মাস বা তারিখে এক্সপোর্ট করার মতো কোনো স্টক লেনদেন নেই!');
+      if (list.length === 0) return showAppToast('এই সময়ে এক্সপোর্ট করার মতো কোনো স্টক লেনদেন নেই!');
       list.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
       list.forEach(function(d) {
-        exportData.push([formatDateBR(d.date), (d.itemName||'-').replace(/,/g,' '), (d.category||'-').replace(/,/g,' '), d.type||'In', d.qty||0, d.unit||'-', d.totalValue||0, (d.vendor||'-').replace(/,/g,' '), (d.note||'-').replace(/,/g,' ')]);
+        exportData.push([formatDateBR(d.date), d.itemName||'-', d.category||'-', d.type||'In', d.qty||0, d.unit||'-', d.totalValue||0, d.vendor||'-', d.note||'-']);
       });
-      var fileName = "Stock_History_" + (dt ? dt : (yr + "_" + mn));
-      if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(","); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Stock History</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Stock Movement History</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(r, idx) {
-          h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
-        });
-        h += "</table></body></html>";
-        var blob = new Blob(['\ufeff', h], { type: 'application/msword' });
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      }
+      var fileName = "Stock_History_" + getPeriodFileTag(yr, mn, dt, window.customStkLogFrom, window.customStkLogTo);
+      var periodLbl = getPeriodLabel(yr, mn, dt, window.customStkLogFrom, window.customStkLogTo);
+      downloadTableExport(format, exportData, fileName, "Stock Movement History", periodLbl, "#e8f5e9");
     };
 
     var eSemKey = null;
@@ -7547,6 +7878,8 @@
     window.currentSemYear = "";
     window.currentSemMonth = "ALL";
     window.specificSemDate = "";
+    window.customSemFrom = "";
+    window.customSemTo = "";
 
     window.initSemenFilters = function() {
       if (!window.currentSemYear) {
@@ -7573,7 +7906,7 @@
         {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
       ];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentSemMonth) && !window.specificSemDate;
+        var act = (m.val === window.currentSemMonth) && !window.specificSemDate && !window.customSemFrom && !window.customSemTo;
         return '<button onclick="setSemenMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px;">' + m.name + '</button>';
       }).join('');
     };
@@ -7581,7 +7914,22 @@
     window.setSemenMonth = function(mVal) {
       window.currentSemMonth = mVal;
       window.specificSemDate = "";
+      window.customSemFrom = "";
+      window.customSemTo = "";
       if (getEl('semFilterDate')) getEl('semFilterDate').value = "";
+      if (getEl('semFromDate')) getEl('semFromDate').value = "";
+      if (getEl('semToDate')) getEl('semToDate').value = "";
+      renderSemenMonthTabs();
+      renderSemenTable();
+    };
+
+    window.applySemenCustomRange = function() {
+      window.customSemFrom = getEl('semFromDate') ? getEl('semFromDate').value : "";
+      window.customSemTo = getEl('semToDate') ? getEl('semToDate').value : "";
+      if (window.customSemFrom || window.customSemTo) {
+        window.specificSemDate = "";
+        if (getEl('semFilterDate')) getEl('semFilterDate').value = "";
+      }
       renderSemenMonthTabs();
       renderSemenTable();
     };
@@ -7589,6 +7937,10 @@
     window.applySemenFilter = function() {
       if (getEl('semFilterYear')) window.currentSemYear = getEl('semFilterYear').value;
       var d = getEl('semFilterDate') ? getEl('semFilterDate').value : "";
+      window.customSemFrom = "";
+      window.customSemTo = "";
+      if (getEl('semFromDate')) getEl('semFromDate').value = "";
+      if (getEl('semToDate')) getEl('semToDate').value = "";
       if (d) {
         window.specificSemDate = d;
         var doj = new Date(d);
@@ -7604,7 +7956,11 @@
 
     window.clearSemenDateFilter = function() {
       if (getEl('semFilterDate')) getEl('semFilterDate').value = "";
+      if (getEl('semFromDate')) getEl('semFromDate').value = "";
+      if (getEl('semToDate')) getEl('semToDate').value = "";
       window.specificSemDate = "";
+      window.customSemFrom = "";
+      window.customSemTo = "";
       window.currentSemMonth = "ALL";
       renderSemenMonthTabs();
       renderSemenTable();
@@ -7622,13 +7978,7 @@
         var d = farmStore.semen[k];
         if (!d) continue;
         var sDate = (d.date || '').trim();
-        var dateMatch = true;
-        if (dt) {
-          dateMatch = (sDate === dt);
-        } else if (mn !== 'ALL') {
-          dateMatch = (sDate.substring(0, 4) === yr && sDate.substring(5, 7) === mn);
-        }
-        if (!dateMatch) continue;
+        if (!isDateInFilter(sDate, yr, mn, dt, window.customSemFrom, window.customSemTo, true)) continue;
 
         var sType = d.type || 'Conventional';
         if (typeFilter && sType !== typeFilter) continue;
@@ -7647,7 +7997,7 @@
       if (list.length === 0) return showAppToast('বর্তমান ভিউতে প্রিন্ট করার মতো কোনো সিমেন রেকর্ড নেই!');
       var statsMap = getSemenStatsMap();
       var yr = window.currentSemYear, mn = window.currentSemMonth, dt = window.specificSemDate;
-      var periodLabel = dt ? formatDateBR(dt) : (mn === 'ALL' ? 'সকল সময় (All Time)' : (mn + '/' + yr));
+      var periodLabel = getPeriodLabel(yr, mn, dt, window.customSemFrom, window.customSemTo);
 
       document.body.setAttribute('data-print', 'invoice');
       setInvoiceWhatsAppPayload(null);
@@ -7793,22 +8143,9 @@
         ]);
       });
       if (exportData.length <= 1) return showAppToast('এক্সপোর্ট করার মতো কোনো সিমেন রেকর্ড নেই!');
-      var fileName = "Semen_Stock_Report_" + new Date().toISOString().split('T')[0];
-      if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(","); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Semen Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Semen Stock & Conception Rate</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(r, idx) {
-          h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
-        });
-        h += "</table></body></html>";
-        var blob = new Blob(['\ufeff', h], { type: 'application/msword' });
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      }
+      var fileName = "Semen_Stock_Report_" + getPeriodFileTag(window.currentSemYear, window.currentSemMonth, window.specificSemDate, window.customSemFrom, window.customSemTo);
+      var periodLbl = getPeriodLabel(window.currentSemYear, window.currentSemMonth, window.specificSemDate, window.customSemFrom, window.customSemTo);
+      downloadTableExport(format, exportData, fileName, "Semen Stock & Conception Rate", periodLbl, "#e8f5e9");
     };
 
     var eHlthKey = null;
@@ -7990,6 +8327,8 @@
     window.currentHlthYear = "";
     window.currentHlthMonth = "ALL";
     window.specificHlthDate = "";
+    window.customHlthFrom = "";
+    window.customHlthTo = "";
 
     window.initHealthFilters = function() {
       if (!window.currentHlthYear) {
@@ -8016,7 +8355,7 @@
         {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
       ];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentHlthMonth) && !window.specificHlthDate;
+        var act = (m.val === window.currentHlthMonth) && !window.specificHlthDate && !window.customHlthFrom && !window.customHlthTo;
         return '<button onclick="setHealthMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px;">' + m.name + '</button>';
       }).join('');
     };
@@ -8024,7 +8363,22 @@
     window.setHealthMonth = function(mVal) {
       window.currentHlthMonth = mVal;
       window.specificHlthDate = "";
+      window.customHlthFrom = "";
+      window.customHlthTo = "";
       if (getEl('hlthFilterDate')) getEl('hlthFilterDate').value = "";
+      if (getEl('hlthFromDate')) getEl('hlthFromDate').value = "";
+      if (getEl('hlthToDate')) getEl('hlthToDate').value = "";
+      renderHealthMonthTabs();
+      renderHealthTable();
+    };
+
+    window.applyHealthCustomRange = function() {
+      window.customHlthFrom = getEl('hlthFromDate') ? getEl('hlthFromDate').value : "";
+      window.customHlthTo = getEl('hlthToDate') ? getEl('hlthToDate').value : "";
+      if (window.customHlthFrom || window.customHlthTo) {
+        window.specificHlthDate = "";
+        if (getEl('hlthFilterDate')) getEl('hlthFilterDate').value = "";
+      }
       renderHealthMonthTabs();
       renderHealthTable();
     };
@@ -8032,6 +8386,10 @@
     window.applyHealthFilter = function() {
       if (getEl('hlthFilterYear')) window.currentHlthYear = getEl('hlthFilterYear').value;
       var d = getEl('hlthFilterDate') ? getEl('hlthFilterDate').value : "";
+      window.customHlthFrom = "";
+      window.customHlthTo = "";
+      if (getEl('hlthFromDate')) getEl('hlthFromDate').value = "";
+      if (getEl('hlthToDate')) getEl('hlthToDate').value = "";
       if (d) {
         window.specificHlthDate = d;
         var doj = new Date(d);
@@ -8047,8 +8405,12 @@
 
     window.clearHealthDateFilter = function() {
       if (getEl('hlthFilterDate')) getEl('hlthFilterDate').value = "";
+      if (getEl('hlthFromDate')) getEl('hlthFromDate').value = "";
+      if (getEl('hlthToDate')) getEl('hlthToDate').value = "";
       if (getEl('hlthSearchInput')) getEl('hlthSearchInput').value = "";
       window.specificHlthDate = "";
+      window.customHlthFrom = "";
+      window.customHlthTo = "";
       window.currentHlthMonth = "ALL";
       renderHealthMonthTabs();
       renderHealthTable();
@@ -8063,8 +8425,7 @@
         var d = farmStore.health[k];
         if (!d) continue;
         var hDt = (d.date || '').trim();
-        var match = dt ? (hDt === dt) : (mn === 'ALL' ? true : (hDt.substring(0,4) === yr && hDt.substring(5,7) === mn));
-        if (!match) continue;
+        if (!isDateInFilter(hDt, yr, mn, dt, window.customHlthFrom, window.customHlthTo, true)) continue;
         var txt = ((d.cowTag||'') + ' ' + (d.type||'') + ' ' + (d.disease||'') + ' ' + (d.vet||'') + ' ' + (d.medicine||'')).toLowerCase();
         if (searchQ && !txt.includes(searchQ)) continue;
         res.push({ key: k, data: d });
@@ -8103,7 +8464,7 @@
     window.showMonthlyHealthReport = function() {
       var list = getFilteredHealthList();
       if (list.length === 0) return showAppToast('বর্তমান ভিউতে প্রিন্ট করার মতো কোনো স্বাস্থ্য রেকর্ড নেই!');
-      var periodLabel = window.specificHlthDate ? formatDateBR(window.specificHlthDate) : (window.currentHlthMonth === 'ALL' ? 'ALL DATA' : (window.currentHlthMonth + '/' + window.currentHlthYear));
+      var periodLabel = getPeriodLabel(window.currentHlthYear, window.currentHlthMonth, window.specificHlthDate, window.customHlthFrom, window.customHlthTo);
       document.body.setAttribute('data-print', 'invoice');
       setInvoiceWhatsAppPayload(null);
       getEl('invMainDocTitle').innerText = 'মাসিক স্বাস্থ্য ও চিকিৎসা রিপোর্ট / HEALTH REPORT (' + periodLabel + ')';
@@ -8134,22 +8495,9 @@
           d.status||'Recovered', formatDateBR(d.nextDate), d.cost||0
         ]);
       });
-      var fileName = "Health_Report_" + (window.specificHlthDate ? window.specificHlthDate : (window.currentHlthYear + "_" + window.currentHlthMonth));
-      if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(","); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Health Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Health & Treatment Report</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(r, idx) {
-          h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
-        });
-        h += "</table></body></html>";
-        var blob = new Blob(['\ufeff', h], { type: 'application/msword' });
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      }
+      var fileName = "Health_Report_" + getPeriodFileTag(window.currentHlthYear, window.currentHlthMonth, window.specificHlthDate, window.customHlthFrom, window.customHlthTo);
+      var periodLbl = getPeriodLabel(window.currentHlthYear, window.currentHlthMonth, window.specificHlthDate, window.customHlthFrom, window.customHlthTo);
+      downloadTableExport(format, exportData, fileName, "Health & Treatment Report", periodLbl, "#e8f5e9");
     };
 
     function downloadBackup() {
@@ -8173,6 +8521,8 @@
     window.currentBkYear = "";
     window.currentBkMonth = "ALL";
     window.specificBkDate = "";
+    window.customBkFrom = "";
+    window.customBkTo = "";
 
     window.initBackupFilters = function() {
       if (!window.currentBkYear) {
@@ -8199,7 +8549,7 @@
         {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
       ];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentBkMonth) && !window.specificBkDate;
+        var act = (m.val === window.currentBkMonth) && !window.specificBkDate && !window.customBkFrom && !window.customBkTo;
         return '<button onclick="setBackupMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px; transition:0.2s;">' + m.name + '</button>';
       }).join('');
     };
@@ -8207,7 +8557,22 @@
     window.setBackupMonth = function(mVal) {
       window.currentBkMonth = mVal;
       window.specificBkDate = "";
+      window.customBkFrom = "";
+      window.customBkTo = "";
       if (getEl('bkFilterDate')) getEl('bkFilterDate').value = "";
+      if (getEl('bkFromDate')) getEl('bkFromDate').value = "";
+      if (getEl('bkToDate')) getEl('bkToDate').value = "";
+      renderBackupMonthTabs();
+      renderBackupSummary();
+    };
+
+    window.applyBackupCustomRange = function() {
+      window.customBkFrom = getEl('bkFromDate') ? getEl('bkFromDate').value : "";
+      window.customBkTo = getEl('bkToDate') ? getEl('bkToDate').value : "";
+      if (window.customBkFrom || window.customBkTo) {
+        window.specificBkDate = "";
+        if (getEl('bkFilterDate')) getEl('bkFilterDate').value = "";
+      }
       renderBackupMonthTabs();
       renderBackupSummary();
     };
@@ -8215,6 +8580,10 @@
     window.applyBackupFilter = function() {
       if (getEl('bkFilterYear')) window.currentBkYear = getEl('bkFilterYear').value;
       var d = getEl('bkFilterDate') ? getEl('bkFilterDate').value : "";
+      window.customBkFrom = "";
+      window.customBkTo = "";
+      if (getEl('bkFromDate')) getEl('bkFromDate').value = "";
+      if (getEl('bkToDate')) getEl('bkToDate').value = "";
       if (d) {
         window.specificBkDate = d;
         var doj = new Date(d);
@@ -8230,7 +8599,11 @@
 
     window.clearBackupDateFilter = function() {
       if (getEl('bkFilterDate')) getEl('bkFilterDate').value = "";
+      if (getEl('bkFromDate')) getEl('bkFromDate').value = "";
+      if (getEl('bkToDate')) getEl('bkToDate').value = "";
       window.specificBkDate = "";
+      window.customBkFrom = "";
+      window.customBkTo = "";
       window.currentBkMonth = "ALL";
       renderBackupMonthTabs();
       renderBackupSummary();
@@ -8239,19 +8612,17 @@
     window.getFilteredBackupDataset = function() {
       if (!window.currentBkYear) initBackupFilters();
       var yr = window.currentBkYear, mn = window.currentBkMonth, dt = window.specificBkDate;
-      var isAll = (!dt && mn === 'ALL');
+      var fromDt = window.customBkFrom, toDt = window.customBkTo;
+      var isAll = (!dt && !fromDt && !toDt && mn === 'ALL');
       var matchDate = function(dStr) {
-        if (isAll) return true;
-        if (!dStr) return false;
-        if (dt) return String(dStr).trim() === dt;
-        return String(dStr).trim().substring(0, 4) === yr && String(dStr).trim().substring(5, 7) === mn;
+        return isDateInFilter(dStr, yr, mn, dt, fromDt, toDt, true);
       };
       var matchSearch = function() { return true; };
       var areaFilter = '';
 
       var out = {
-        periodLabel: dt ? formatDateBR(dt) : (isAll ? 'ALL DATA' : (mn + '/' + yr)),
-        fileTag: dt ? dt : (isAll ? 'ALL' : (yr + '_' + mn)),
+        periodLabel: getPeriodLabel(yr, mn, dt, fromDt, toDt),
+        fileTag: getPeriodFileTag(yr, mn, dt, fromDt, toDt),
         cattle: {}, milk: {}, customers: {}, sales: {}, expenses: {},
         orders: {}, stock: {}, breeding: {}, health: {}, insuranceLoans: {},
         feedRations: {}, vaccine: {}, deworm: {}, semen: {}
@@ -8375,7 +8746,7 @@
     window.downloadFilteredBackupJson = function() {
       var ds = getFilteredBackupDataset();
       var payload = {
-        meta: { farm: 'Nanda Dairy & Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
+        meta: { farm: 'Nanda Dairy And Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
         cattle: ds.cattle, milk: ds.milk, customers: ds.customers, sales: ds.sales,
         expenses: ds.expenses, orders: ds.orders, stock: ds.stock, breeding: ds.breeding,
         health: ds.health, insuranceLoans: ds.insuranceLoans, feedRations: ds.feedRations,
@@ -8397,7 +8768,7 @@
 
       var rows = [
         ['Section', 'Details / Count', 'Total Value / Qty'],
-        ['Period', ds.periodLabel, 'Nanda Dairy & Agro'],
+        ['Period', ds.periodLabel, 'Nanda Dairy And Agro'],
         ['Cattle', Object.keys(ds.cattle).length + ' Cattle', '-'],
         ['Milk Production', Object.keys(ds.milk).length + ' Entries', milkL.toFixed(1) + ' L'],
         ['Customers', Object.keys(ds.customers).length + ' Customers', '-'],
@@ -8411,18 +8782,18 @@
 
       var fileName = "Nanda_Dairy_Backup_Report_" + ds.fileTag;
       if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,﻿" + rows.map(function(r){ return r.join(","); }).join("\r\n");
+        var csv = "data:text/csv;charset=utf-8," + rows.map(function(r){ return r.join(","); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,﻿" + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
+        var txt = "data:text/plain;charset=utf-8," + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
         rows.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:7px; background:#e8f5e9;'>" + cell + "</th>" : "<td style='padding:7px;'>" + cell + "</td>"; }).join("") + "</tr>";
         });
         h += "</table></body></html>";
-        var blob = new Blob(['﻿', h], { type: 'application/msword' });
+        var blob = new Blob(['', h], { type: 'application/msword' });
         var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       }
       showAppToast(ds.periodLabel + ' রিপোর্ট (' + format.toUpperCase() + ') ডাউনলোড হয়েছে!');
@@ -8471,7 +8842,7 @@
       }
 
       if (rows.length <= 1) return showAppToast(ds.periodLabel + ' এ এক্সপোর্ট করার মতো কোনো ' + section.toUpperCase() + ' ডাটা নেই!');
-      var csv = "data:text/csv;charset=utf-8,﻿" + rows.map(function(rw){ return rw.join(","); }).join("\r\n");
+      var csv = "data:text/csv;charset=utf-8," + rows.map(function(rw){ return rw.join(","); }).join("\r\n");
       var link = document.createElement("a");
       link.setAttribute("href", encodeURI(csv));
       link.setAttribute("download", "Nanda_Dairy_" + section.toUpperCase() + "_" + ds.fileTag + ".csv");
@@ -8493,13 +8864,9 @@
       });
       db.ref('milk').on('value', function(snap) { farmStore.milk = {}; snap.forEach(function(c){ farmStore.milk[c.key] = c.val(); }); renderGroupedMilkTable(); renderCattleTable(); renderAllCharts(); renderDashboardSummary(); renderReportsSummary(); });
       db.ref('breeding').on('value', function(snap) {
-        farmStore.breeding = {}; var body = getEl('breedingTableBody'); if (body) body.innerHTML = ''; var count = 0;
-        snap.forEach(function(c) {
-          count++; var d = c.val(), k = c.key; farmStore.breeding[k] = d;
-          var badgeClass = d.status === 'Pregnant' ? 'badge-success' : (d.status === 'Failed' ? 'badge-danger' : 'badge-warning');
-          if (body) body.innerHTML += '<tr><td><strong>' + (d.tag || '-') + '</strong></td><td>' + formatDateBR(d.aiDate) + '</td><td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td><td>' + (d.semenId || '-') + '</td><td>' + (d.company || '-') + '</td><td>₹ ' + (d.aiCost || 0) + '</td><td>' + formatDateBR(d.pdDate) + '</td><td><span class="badge ' + badgeClass + '">' + (d.status || 'Pending') + '</span></td><td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td><td>' + formatDateBR(d.actCalvingDate) + '</td><td>' + (d.note || '-') + '</td><td><button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button></td></tr>';
-        });
-        if (getEl('breedingNoData')) getEl('breedingNoData').style.display = count === 0 ? 'block' : 'none';
+        farmStore.breeding = {};
+        snap.forEach(function(c) { farmStore.breeding[c.key] = c.val(); });
+        renderBreedingTable();
         renderSemenTable();
         renderDashboardAlerts();
       });
@@ -8520,7 +8887,7 @@
         renderSalesTable();
         renderAllCharts();
         if (window.activeLedgerCustomerName && getEl('ledgerModal') && getEl('ledgerModal').style.display !== 'none') {
-           showCustomerLedger(encodeURIComponent(window.activeLedgerCustomerName));
+           showCustomerLedger(encodeURIComponent(window.activeLedgerCustomerName), true);
         }
       });
 
@@ -8637,6 +9004,8 @@
     window.currentDashYear = "";
     window.currentDashMonth = "ALL";
     window.specificDashDate = "";
+    window.customDashFrom = "";
+    window.customDashTo = "";
 
     window.initDashFilters = function() {
       if (!window.currentDashYear) {
@@ -8663,7 +9032,7 @@
         {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
       ];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentDashMonth) && !window.specificDashDate;
+        var act = (m.val === window.currentDashMonth) && !window.specificDashDate && !window.customDashFrom && !window.customDashTo;
         return '<button onclick="setDashMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px;">' + m.name + '</button>';
       }).join('');
     };
@@ -8671,7 +9040,23 @@
     window.setDashMonth = function(mVal) {
       window.currentDashMonth = mVal;
       window.specificDashDate = "";
+      window.customDashFrom = "";
+      window.customDashTo = "";
       if (getEl('dashFilterDate')) getEl('dashFilterDate').value = "";
+      if (getEl('dashFromDate')) getEl('dashFromDate').value = "";
+      if (getEl('dashToDate')) getEl('dashToDate').value = "";
+      renderDashMonthTabs();
+      renderDashboardSummary();
+      renderAllCharts();
+    };
+
+    window.applyDashCustomRange = function() {
+      window.customDashFrom = getEl('dashFromDate') ? getEl('dashFromDate').value : "";
+      window.customDashTo = getEl('dashToDate') ? getEl('dashToDate').value : "";
+      if (window.customDashFrom || window.customDashTo) {
+        window.specificDashDate = "";
+        if (getEl('dashFilterDate')) getEl('dashFilterDate').value = "";
+      }
       renderDashMonthTabs();
       renderDashboardSummary();
       renderAllCharts();
@@ -8680,6 +9065,10 @@
     window.applyDashFilter = function() {
       if (getEl('dashFilterYear')) window.currentDashYear = getEl('dashFilterYear').value;
       var d = getEl('dashFilterDate') ? getEl('dashFilterDate').value : "";
+      window.customDashFrom = "";
+      window.customDashTo = "";
+      if (getEl('dashFromDate')) getEl('dashFromDate').value = "";
+      if (getEl('dashToDate')) getEl('dashToDate').value = "";
       if (d) {
         window.specificDashDate = d;
         var doj = new Date(d);
@@ -8696,7 +9085,11 @@
 
     window.clearDashDateFilter = function() {
       if (getEl('dashFilterDate')) getEl('dashFilterDate').value = "";
+      if (getEl('dashFromDate')) getEl('dashFromDate').value = "";
+      if (getEl('dashToDate')) getEl('dashToDate').value = "";
       window.specificDashDate = "";
+      window.customDashFrom = "";
+      window.customDashTo = "";
       window.currentDashMonth = "ALL";
       renderDashMonthTabs();
       renderDashboardSummary();
@@ -8706,7 +9099,8 @@
     window.getDashboardPeriodMetrics = function() {
       if (!window.currentDashYear) initDashFilters();
       var yr = window.currentDashYear, mn = window.currentDashMonth, dt = window.specificDashDate;
-      var isAll = (!dt && mn === 'ALL');
+      var fromDt = window.customDashFrom, toDt = window.customDashTo;
+      var isAll = (!dt && !fromDt && !toDt && mn === 'ALL');
       var todayISO = new Date().toISOString().split('T')[0];
 
       var milkTotal = 0, milkDaysSet = {}, cowMilkMap = {};
@@ -8714,10 +9108,10 @@
         var m = farmStore.milk[mk];
         if (!m || !m.date) continue;
         var lit = Number(m.liters) || 0;
-        var match = dt ? (m.date === dt) : (isAll ? (m.date === todayISO) : (m.date.substring(0,4) === yr && m.date.substring(5,7) === mn));
+        var match = isAll ? (m.date === todayISO) : isDateInFilter(m.date, yr, mn, dt, fromDt, toDt, false);
         if (match) milkTotal += lit;
 
-        var periodMatch = dt ? (m.date === dt) : (isAll ? true : (m.date.substring(0,4) === yr && m.date.substring(5,7) === mn));
+        var periodMatch = isDateInFilter(m.date, yr, mn, dt, fromDt, toDt, true);
         if (periodMatch) {
           milkDaysSet[m.date] = true;
           if (m.cow) {
@@ -8731,18 +9125,14 @@
       for (var sk in farmStore.sales) {
         var sl = farmStore.sales[sk];
         if (!sl || (sl.isPayment && Number(sl.total) === 0)) continue;
-        var sDt = (sl.date || '').trim();
-        var sMatch = dt ? (sDt === dt) : (isAll ? true : (sDt.substring(0,4) === yr && sDt.substring(5,7) === mn));
-        if (sMatch) salesTotal += Number(sl.total) || 0;
+        if (isDateInFilter(sl.date, yr, mn, dt, fromDt, toDt, true)) salesTotal += Number(sl.total) || 0;
       }
 
       var expTotal = 0;
       for (var ek in farmStore.expenses) {
         var ex = farmStore.expenses[ek];
         if (!ex) continue;
-        var eDt = (ex.date || '').trim();
-        var eMatch = dt ? (eDt === dt) : (isAll ? true : (eDt.substring(0,4) === yr && eDt.substring(5,7) === mn));
-        if (eMatch) expTotal += Number(ex.amount) || 0;
+        if (isDateInFilter(ex.date, yr, mn, dt, fromDt, toDt, true)) expTotal += Number(ex.amount) || 0;
       }
 
       var milkingCowsCount = 0;
@@ -8756,9 +9146,11 @@
       var avgMilkPerCow = isAll ? (milkTotal / activeCowsInMilk) : (totalPeriodMilk / activeCowsInMilk);
 
       var cutoffISO = '';
-      if (dt) {
+      if (toDt) {
+        cutoffISO = toDt;
+      } else if (dt) {
         cutoffISO = dt;
-      } else if (!isAll) {
+      } else if (!isAll && !fromDt) {
         var lastDay = new Date(parseInt(yr), parseInt(mn), 0).getDate();
         cutoffISO = yr + '-' + mn + '-' + ('0' + lastDay).slice(-2);
       }
@@ -8827,7 +9219,8 @@
 
       return {
         isAll: isAll,
-        periodLabel: dt ? formatDateBR(dt) : (isAll ? 'ALL DATA' : (mn + '/' + yr)),
+        periodLabel: getPeriodLabel(yr, mn, dt, fromDt, toDt),
+        fileTag: getPeriodFileTag(yr, mn, dt, fromDt, toDt),
         milkDisplay: milkTotal,
         salesTotal: salesTotal,
         expTotal: expTotal,
@@ -8887,22 +9280,8 @@
         ["Total Customer Due", totDue.replace('₹', 'Rs')],
         ["Pending Orders", pendOrd]
       ];
-      var fileName = "Dashboard_Summary_" + m.periodLabel.replace(/[\/\s]/g, '_');
-      if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(","); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" : "); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Dashboard Summary</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Dashboard Summary (" + m.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:13px;'>";
-        exportData.forEach(function(r, idx) {
-          h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:8px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:8px;'>"+cell+"</td>"; }).join("") + "</tr>";
-        });
-        h += "</table></body></html>";
-        var blob = new Blob(['\ufeff', h], { type: 'application/msword' });
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      }
+      var fileName = "Dashboard_Summary_" + (m.fileTag || 'ALL');
+      downloadTableExport(format, exportData, fileName, "Dashboard Summary", m.periodLabel, "#e8f5e9");
     };
 
     window.openBulkMilkModal = function() {
@@ -8960,6 +9339,8 @@
     window.currentRepYear = "";
     window.currentRepMonth = "ALL";
     window.specificRepDate = "";
+    window.customRepFrom = "";
+    window.customRepTo = "";
     window._repExpCatChartInst = null;
     window._repSalesItemChartInst = null;
 
@@ -8988,7 +9369,7 @@
         {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
       ];
       tc.innerHTML = months.map(function(m) {
-        var act = (m.val === window.currentRepMonth) && !window.specificRepDate;
+        var act = (m.val === window.currentRepMonth) && !window.specificRepDate && !window.customRepFrom && !window.customRepTo;
         return '<button onclick="setReportMonth(\'' + m.val + '\')" style="padding:6px 14px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; min-width:60px;">' + m.name + '</button>';
       }).join('');
     };
@@ -8996,7 +9377,22 @@
     window.setReportMonth = function(mVal) {
       window.currentRepMonth = mVal;
       window.specificRepDate = "";
+      window.customRepFrom = "";
+      window.customRepTo = "";
       if (getEl('repFilterDate')) getEl('repFilterDate').value = "";
+      if (getEl('repFromDate')) getEl('repFromDate').value = "";
+      if (getEl('repToDate')) getEl('repToDate').value = "";
+      renderReportMonthTabs();
+      renderReportsSummary();
+    };
+
+    window.applyReportCustomRange = function() {
+      window.customRepFrom = getEl('repFromDate') ? getEl('repFromDate').value : "";
+      window.customRepTo = getEl('repToDate') ? getEl('repToDate').value : "";
+      if (window.customRepFrom || window.customRepTo) {
+        window.specificRepDate = "";
+        if (getEl('repFilterDate')) getEl('repFilterDate').value = "";
+      }
       renderReportMonthTabs();
       renderReportsSummary();
     };
@@ -9004,6 +9400,10 @@
     window.applyReportFilter = function() {
       if (getEl('repFilterYear')) window.currentRepYear = getEl('repFilterYear').value;
       var d = getEl('repFilterDate') ? getEl('repFilterDate').value : "";
+      window.customRepFrom = "";
+      window.customRepTo = "";
+      if (getEl('repFromDate')) getEl('repFromDate').value = "";
+      if (getEl('repToDate')) getEl('repToDate').value = "";
       if (d) {
         window.specificRepDate = d;
         var doj = new Date(d);
@@ -9019,7 +9419,11 @@
 
     window.clearReportDateFilter = function() {
       if (getEl('repFilterDate')) getEl('repFilterDate').value = "";
+      if (getEl('repFromDate')) getEl('repFromDate').value = "";
+      if (getEl('repToDate')) getEl('repToDate').value = "";
       window.specificRepDate = "";
+      window.customRepFrom = "";
+      window.customRepTo = "";
       window.currentRepMonth = "ALL";
       renderReportMonthTabs();
       renderReportsSummary();
@@ -9028,13 +9432,11 @@
     window.getReportPeriodData = function() {
       if (!window.currentRepYear) initReportFilters();
       var yr = window.currentRepYear, mn = window.currentRepMonth, dt = window.specificRepDate;
-      var isAll = (!dt && mn === 'ALL');
+      var fromDt = window.customRepFrom, toDt = window.customRepTo;
+      var isAll = (!dt && !fromDt && !toDt && mn === 'ALL');
 
       function matchDate(dStr) {
-        if (!dStr) return isAll;
-        if (dt) return dStr === dt;
-        if (isAll) return true;
-        return dStr.substring(0, 4) === yr && dStr.substring(5, 7) === mn;
+        return isDateInFilter(dStr, yr, mn, dt, fromDt, toDt, true);
       }
 
       var milkL = 0, cowSet = {};
@@ -9171,7 +9573,8 @@
 
       var cowCnt = Object.keys(cowSet).length || 1;
       return {
-        label: dt ? formatDateBR(dt) : (isAll ? 'ALL DATA' : (mn + '/' + yr)),
+        label: getPeriodLabel(yr, mn, dt, fromDt, toDt),
+        fileTag: getPeriodFileTag(yr, mn, dt, fromDt, toDt),
         milkL: milkL,
         avgPerCow: milkL / cowCnt,
         salesTot: salesTot,
@@ -9321,22 +9724,8 @@
       r.cowRoiList.forEach(function(c) {
         exportData.push([c.tag + " (" + c.breed + ")", c.milkL.toFixed(1) + " L / Rs " + Math.round(c.income) + " / Rs " + Math.round(c.feedCost) + " / Rs " + Math.round(c.medCost) + " / Rs " + Math.round(c.net)]);
       });
-      var fileName = "Farm_Analytics_Report_" + r.label.replace(/[\/\s]/g, '_');
-      if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,\uFEFF" + exportData.map(function(row){ return row.join(","); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(row){ return row.join(" : "); }).join("\r\n");
-        var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
-        exportData.forEach(function(row, idx) {
-          h += "<tr>" + row.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
-        });
-        h += "</table></body></html>";
-        var blob = new Blob(['\ufeff', h], { type: 'application/msword' });
-        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      }
+      var fileName = "Farm_Analytics_Report_" + (r.fileTag || 'ALL');
+      downloadTableExport(format, exportData, fileName, "Analytics & P&L Report", r.label, "#e8f5e9");
     };
 
     function calcNet() {
@@ -9351,6 +9740,170 @@
       if (typeof renderDashboardSummary === 'function') renderDashboardSummary();
       if (typeof renderReportsSummary === 'function') renderReportsSummary();
     }
+
+    window.renderBreedingTable = function() {
+      var body = getEl('breedingTableBody');
+      if (!body) return;
+      var fromDt = getEl('brFromDate') ? getEl('brFromDate').value : '';
+      var toDt = getEl('brToDate') ? getEl('brToDate').value : '';
+      var list = [];
+      for (var k in farmStore.breeding) {
+        var d = farmStore.breeding[k];
+        if (!d) continue;
+        if ((fromDt || toDt) && !isDateInFilter(d.aiDate, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push({ key: k, data: d });
+      }
+      list.sort(function(a, b) { return parseDateToTime(b.data.aiDate) - parseDateToTime(a.data.aiDate); });
+      body.innerHTML = '';
+      list.forEach(function(item) {
+        var d = item.data, k = item.key;
+        var badgeClass = d.status === 'Pregnant' ? 'badge-success' : (d.status === 'Failed' ? 'badge-danger' : 'badge-warning');
+        body.innerHTML += '<tr><td><strong>' + (d.tag || '-') + '</strong></td><td>' + formatDateBR(d.aiDate) + '</td><td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td><td>' + (d.semenId || '-') + '</td><td>' + (d.company || '-') + '</td><td>₹ ' + (d.aiCost || 0) + '</td><td>' + formatDateBR(d.pdDate) + '</td><td><span class="badge ' + badgeClass + '">' + (d.status || 'Pending') + '</span></td><td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td><td>' + formatDateBR(d.actCalvingDate) + '</td><td>' + (d.note || '-') + '</td><td><button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button></td></tr>';
+      });
+      if (getEl('breedingNoData')) getEl('breedingNoData').style.display = list.length === 0 ? 'block' : 'none';
+    };
+
+    window.clearBreedingFilter = function() {
+      if (getEl('brFromDate')) getEl('brFromDate').value = '';
+      if (getEl('brToDate')) getEl('brToDate').value = '';
+      renderBreedingTable();
+    };
+
+    window.exportBreeding = function(format) {
+      var fromDt = getEl('brFromDate') ? getEl('brFromDate').value : '';
+      var toDt = getEl('brToDate') ? getEl('brToDate').value : '';
+      var rows = [["Cattle ID", "AI Date", "Heat Signs", "Semen/Bull", "Company", "AI Cost (Rs)", "PD Date", "Result", "Exp. Calving", "Actual Calving", "Note"]];
+      var list = [];
+      for (var k in farmStore.breeding) {
+        var d = farmStore.breeding[k];
+        if (!d) continue;
+        if ((fromDt || toDt) && !isDateInFilter(d.aiDate, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push(d);
+      }
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো প্রজনন রেকর্ড নেই!');
+      list.sort(function(a, b) { return parseDateToTime(b.aiDate) - parseDateToTime(a.aiDate); });
+      list.forEach(function(d) {
+        rows.push([d.tag||'-', formatDateBR(d.aiDate), d.heatSigns||'-', d.semenId||'-', d.company||'-', d.aiCost||0, formatDateBR(d.pdDate), d.status||'Pending', formatDateBR(d.expCalvingDate||d.calvingDate), formatDateBR(d.actCalvingDate), d.note||'-']);
+      });
+      var tag = getPeriodFileTag('', 'ALL', '', fromDt, toDt);
+      var lbl = getPeriodLabel('', 'ALL', '', fromDt, toDt);
+      downloadTableExport(format, rows, "Breeding_Record_" + tag, "Breeding & AI Record", lbl, "#e8f5e9");
+    };
+
+    window.clearVaccineFilter = function() {
+      if (getEl('vacFromDate')) getEl('vacFromDate').value = '';
+      if (getEl('vacToDate')) getEl('vacToDate').value = '';
+      renderVaccineTable();
+    };
+
+    window.exportVaccine = function(format) {
+      var fromDt = getEl('vacFromDate') ? getEl('vacFromDate').value : '';
+      var toDt = getEl('vacToDate') ? getEl('vacToDate').value : '';
+      var rows = [["Tag ID", "Vaccine Name", "Batch No", "Dose (mL)", "Route", "Date Given", "Next Due Date", "Cost (Rs)"]];
+      var list = [];
+      for (var k in farmStore.vaccine) {
+        var d = farmStore.vaccine[k];
+        if (!d) continue;
+        if ((fromDt || toDt) && !isDateInFilter(d.date, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push(d);
+      }
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো ভ্যাকসিন রেকর্ড নেই!');
+      list.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+      list.forEach(function(d) {
+        rows.push([d.tag||'-', d.name||'-', d.batchNo||'-', d.dose||5, d.route||'S/C', formatDateBR(d.date), formatDateBR(d.nextDate), d.cost||0]);
+      });
+      downloadTableExport(format, rows, "Vaccination_Record_" + getPeriodFileTag('', 'ALL', '', fromDt, toDt), "Vaccination Record", getPeriodLabel('', 'ALL', '', fromDt, toDt), "#e8f5e9");
+    };
+
+    window.clearDewormFilter = function() {
+      if (getEl('dewormFromDate')) getEl('dewormFromDate').value = '';
+      if (getEl('dewormToDate')) getEl('dewormToDate').value = '';
+      renderDewormTable();
+    };
+
+    window.exportDeworm = function(format) {
+      var fromDt = getEl('dewormFromDate') ? getEl('dewormFromDate').value : '';
+      var toDt = getEl('dewormToDate') ? getEl('dewormToDate').value : '';
+      var rows = [["Tag ID", "Given Date", "Weight (kg)", "Medicine", "Form Type", "Dose", "Next Due Date", "Cost (Rs)", "Note"]];
+      var list = [];
+      for (var k in farmStore.deworm) {
+        var d = farmStore.deworm[k];
+        if (!d) continue;
+        if ((fromDt || toDt) && !isDateInFilter(d.date, '', 'ALL', '', fromDt, toDt, true)) continue;
+        list.push(d);
+      }
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো কৃমিনাশক রেকর্ড নেই!');
+      list.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+      list.forEach(function(d) {
+        rows.push([d.tag||'-', formatDateBR(d.date), d.weight||0, d.medName||'-', d.formType||'Syrup', d.dose||'-', formatDateBR(d.nextDate), d.cost||0, d.note||'-']);
+      });
+      downloadTableExport(format, rows, "Deworming_Record_" + getPeriodFileTag('', 'ALL', '', fromDt, toDt), "Deworming Record", getPeriodLabel('', 'ALL', '', fromDt, toDt), "#e8f5e9");
+    };
+
+    window.exportCattle = function(format) {
+      var milkStats = getMilkStatsByTag();
+      var rows = [["Tag ID", "Breed", "Type", "Gen", "DOB", "Weight (kg)", "Lactation", "Status", "Total Milk (L)", "Sire", "Dam", "Exp. Calving", "Purchase Price (Rs)", "Sale Price (Rs)"]];
+      var list = [];
+      for (var k in farmStore.cattle) if (farmStore.cattle[k]) list.push(farmStore.cattle[k]);
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো গরুর তথ্য নেই!');
+      list.sort(function(a, b) { return (a.tag||'').localeCompare(b.tag||'', undefined, { numeric: true, sensitivity: 'base' }); });
+      list.forEach(function(d) {
+        var mInfo = milkStats[(d.tag||'').trim().toUpperCase()];
+        rows.push([d.tag||'-', d.breed||'-', d.breedType||'-', d.generation||'-', formatDateBR(d.dob), d.weight||0, d.lactation||0, d.status||'-', mInfo ? mInfo.total.toFixed(1) : (d.milkDay||0), d.sire||'-', d.dam||'-', formatDateBR(d.expCalving), d.purchasePrice||0, d.salePrice||0]);
+      });
+      downloadTableExport(format, rows, "Cattle_Register_" + new Date().toISOString().split('T')[0], "Cattle Register", "ALL CATTLE", "#e8f5e9");
+    };
+
+    window.exportCustomers = function(format) {
+      var balMap = getCustomerLiveBalances();
+      var rows = [["Customer Name", "Phone", "Area", "Address", "Daily Demand (L)", "Milk Rate (Rs/L)", "Opening Due (Rs)", "Live Total Due (Rs)", "Type", "Shift"]];
+      var list = [];
+      for (var k in farmStore.customers) if (farmStore.customers[k]) list.push(farmStore.customers[k]);
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো গ্রাহকের তথ্য নেই!');
+      list.sort(function(a, b) { return (a.name||'').localeCompare(b.name||''); });
+      list.forEach(function(d) {
+        var live = balMap[(d.name||'').trim().toLowerCase()];
+        rows.push([d.name||'-', d.phone||'-', d.area||'-', d.addr||'-', d.demand||0, d.milkRate||50, d.openingDue||0, live ? live.currentDue : (d.openingDue||0), d.type||'Regular Retailer', d.shift||'Morning']);
+      });
+      downloadTableExport(format, rows, "Customer_Directory_" + new Date().toISOString().split('T')[0], "Customer Directory & Dues", "ALL CUSTOMERS", "#e8f5e9");
+    };
+
+    window.clearOrderDateFilter = function() {
+      if (getEl('orderFromDate')) getEl('orderFromDate').value = '';
+      if (getEl('orderToDate')) getEl('orderToDate').value = '';
+      renderOrdersTable();
+    };
+
+    window.exportOrders = function(format) {
+      var fromDt = getEl('orderFromDate') ? getEl('orderFromDate').value : '';
+      var toDt = getEl('orderToDate') ? getEl('orderToDate').value : '';
+      var searchQ = (getEl('orderSearchInput') ? getEl('orderSearchInput').value : '').trim().toLowerCase();
+      var areaFilter = (getEl('orderAreaFilter') ? getEl('orderAreaFilter').value : '').trim().toLowerCase();
+      var shiftFilter = (getEl('orderShiftFilter') ? getEl('orderShiftFilter').value : '').trim().toLowerCase();
+      var rows = [["Delivery Date", "Shift", "Customer Name", "Phone", "Area", "Items", "Total (Rs)", "Paid (Rs)", "Status"]];
+      var list = [];
+      for (var k in farmStore.orders) {
+        var d = farmStore.orders[k];
+        if (!d) continue;
+        var custName = (d.customer || d.name || '').trim();
+        var stat = String(d.status || 'Pending').trim();
+        if (!(stat.toLowerCase().includes('pending') || stat === '' || !d.status)) continue;
+        if ((fromDt || toDt) && !isDateInFilter(d.date, '', 'ALL', '', fromDt, toDt, true)) continue;
+        var cObj = findCustomerByName(custName);
+        var area = d.area || (cObj ? cObj.area : '') || '';
+        var shift = d.shift || (cObj ? cObj.shift : '') || 'Morning';
+        if (shiftFilter && shift.toLowerCase() !== shiftFilter && shift.toLowerCase() !== 'both') continue;
+        if (areaFilter && area.toLowerCase() !== areaFilter) continue;
+        if (searchQ && !custName.toLowerCase().includes(searchQ) && !(d.phone||'').toLowerCase().includes(searchQ)) continue;
+        list.push({ date: d.date, shift: shift, customer: custName, phone: d.phone || (cObj ? cObj.phone : '') || '-', area: area || '-', items: d.items || '-', total: d.total || 0, paid: d.paid || 0, status: stat || 'Pending' });
+      }
+      if (list.length === 0) return showAppToast('এক্সপোর্ট করার মতো কোনো অর্ডার রেকর্ড নেই!');
+      list.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+      list.forEach(function(o) {
+        rows.push([formatDateBR(o.date), o.shift, o.customer, o.phone, o.area, o.items, o.total, o.paid, o.status]);
+      });
+      downloadTableExport(format, rows, "Orders_Checklist_" + getPeriodFileTag('', 'ALL', '', fromDt, toDt), "Orders & Delivery Checklist", getPeriodLabel('', 'ALL', '', fromDt, toDt), "#e8f5e9");
+    };
   </script>
 </body>
 </html>
