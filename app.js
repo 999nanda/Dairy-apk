@@ -1,5 +1,5 @@
 // ============================================================================
-// Nanda Dairy & Agro - Enterprise Farm ERP (app.js)
+// Nanda Dairy And Agro - Enterprise Farm ERP (app.js)
 // Extracted cleanly from the latest verified index.html
 // Include in index.html right before </body>:
 //   <script src="app.js"></script>
@@ -255,7 +255,7 @@ window.sendWhatsAppDueReminder = function(custName) {
   var paid = info ? info.totalPaid : 0;
 
   var msg = 'নমস্কার ' + name + ',\n' +
-    '*Nanda Dairy & Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
+    '*Nanda Dairy And Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
     '• সর্বমোট বিল: ₹' + billed.toLocaleString() + '\n' +
     '• মোট পরিশোধ: ₹' + paid.toLocaleString() + '\n' +
     '• *বর্তমান বকেয়া: ₹' + due.toLocaleString() + '*\n\n' +
@@ -1248,7 +1248,7 @@ window.showCustomerMonthlyBill = function(encName, yearParam, monthParam) {
   setInvoiceWhatsAppPayload({
     name: custName,
     phone: cPhone,
-    text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - মাসিক বিল (' + mn + '/' + yr + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• এই মাসের বিল: ₹' + monthBill.toLocaleString() + '\n• এই মাসে পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
+    text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - মাসিক বিল (' + mn + '/' + yr + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• এই মাসের বিল: ₹' + monthBill.toLocaleString() + '\n• এই মাসে পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
   });
 
   getEl('invoiceModal').style.display = 'flex';
@@ -1430,7 +1430,7 @@ window.cancelDeleteRecord = function() {
 window.printSpecificModal = function(target) {
   document.body.setAttribute('data-print', target);
   var origTitle = document.title;
-  document.title = "Nanda Dairy & Agro";
+  document.title = "Nanda Dairy And Agro";
   var restoreAfterPrint = function() {
     document.title = origTitle;
     window.removeEventListener('afterprint', restoreAfterPrint);
@@ -2042,7 +2042,7 @@ window.exportMilk = function(format) {
     link.click();
     document.body.removeChild(link);
   } else if (format === 'doc') {
-    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Milk Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Milk Production Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
+    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Milk Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Milk Production Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
     exportData.forEach(function(rowArray, idx) {
       docHtml += "<tr>";
       rowArray.forEach(function(cell) {
@@ -2329,7 +2329,7 @@ window.exportSales = function(format) {
     link.click();
     document.body.removeChild(link);
   } else if (format === 'doc') {
-    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Sales Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Sales & Billing Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
+    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Sales Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Sales & Billing Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(rowArray, idx) {
       docHtml += "<tr>";
       rowArray.forEach(function(cell) {
@@ -3182,7 +3182,7 @@ window.showInvoice = function(k, balanceAfterEntry) {
   setInvoiceWhatsAppPayload({
     name: d.name,
     phone: cPhone,
-    text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy & Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
+    text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy And Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
   });
 
   getEl('invoiceModal').style.display = 'flex';
@@ -3221,7 +3221,7 @@ window.showLedgerEntryInvoice = function(encCust, encDate, encDesc, billAmt, pai
   setInvoiceWhatsAppPayload({
     name: custName,
     phone: cPhone,
-    text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
+    text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
   });
 
   getEl('invoiceModal').style.display = 'flex';
@@ -3576,7 +3576,7 @@ window.showDigitalHealthPassport = function(encTag) {
   
   var historyHtml = '<div style="font-family:sans-serif; padding:15px;">';
   historyHtml += '<div style="text-align:center; border-bottom:2px solid #1b5e20; padding-bottom:10px; margin-bottom:15px;">';
-  historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy & Agro</h2>';
+  historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy And Agro</h2>';
   historyHtml += '<p style="font-size:13px; font-weight:bold; margin:3px 0;">Digital Health Passport & Vaccination Passbook</p>';
   historyHtml += '</div>';
 
@@ -3602,7 +3602,7 @@ window.showDigitalHealthPassport = function(encTag) {
     }
   }
   historyHtml += '</table>';
-  historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy & Agro</strong></p></div>';
+  historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy And Agro</strong></p></div>';
   historyHtml += '</div>';
 
   var modal = getEl('digitalPassportModal');
@@ -4207,7 +4207,7 @@ window.exportFeed = function(format) {
     link.setAttribute("download", fileName + ".txt");
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
   } else if (format === 'doc') {
-    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Feed Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Cattle Feeding Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
+    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Feed Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Cattle Feeding Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(rowArray, idx) {
       docHtml += "<tr>";
       rowArray.forEach(function(cell) {
@@ -4734,7 +4734,7 @@ window.exportExpenses = function(format) {
     link.click();
     document.body.removeChild(link);
   } else if (format === 'doc') {
-    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Expense Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Expense Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
+    var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Expense Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Expense Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
     exportData.forEach(function(rowArray, idx) {
       docHtml += "<tr>";
       rowArray.forEach(function(cell) {
@@ -5549,7 +5549,7 @@ window.exportStockCurrent = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
@@ -5683,7 +5683,7 @@ window.exportStockLogs = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Stock History</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Stock Movement History</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Stock History</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Stock Movement History</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
@@ -5997,7 +5997,7 @@ window.exportSemen = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Semen Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Semen Stock & Conception Rate</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Semen Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Semen Stock & Conception Rate</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
@@ -6338,7 +6338,7 @@ window.exportHealth = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Health Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Health & Treatment Report</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Health Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Health & Treatment Report</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
@@ -6571,7 +6571,7 @@ window.renderBackupSummary = function() {
 window.downloadFilteredBackupJson = function() {
   var ds = getFilteredBackupDataset();
   var payload = {
-    meta: { farm: 'Nanda Dairy & Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
+    meta: { farm: 'Nanda Dairy And Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
     cattle: ds.cattle, milk: ds.milk, customers: ds.customers, sales: ds.sales,
     expenses: ds.expenses, orders: ds.orders, stock: ds.stock, breeding: ds.breeding,
     health: ds.health, insuranceLoans: ds.insuranceLoans, feedRations: ds.feedRations,
@@ -6593,7 +6593,7 @@ window.exportBackupFiltered = function(format) {
 
   var rows = [
     ['Section', 'Details / Count', 'Total Value / Qty'],
-    ['Period', ds.periodLabel, 'Nanda Dairy & Agro'],
+    ['Period', ds.periodLabel, 'Nanda Dairy And Agro'],
     ['Cattle', Object.keys(ds.cattle).length + ' Cattle', '-'],
     ['Milk Production', Object.keys(ds.milk).length + ' Entries', milkL.toFixed(1) + ' L'],
     ['Customers', Object.keys(ds.customers).length + ' Customers', '-'],
@@ -6613,7 +6613,7 @@ window.exportBackupFiltered = function(format) {
     var txt = "data:text/plain;charset=utf-8,﻿" + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
     rows.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:7px; background:#e8f5e9;'>" + cell + "</th>" : "<td style='padding:7px;'>" + cell + "</td>"; }).join("") + "</tr>";
     });
@@ -7091,7 +7091,7 @@ window.exportDashboard = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" : "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Dashboard Summary</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Dashboard Summary (" + m.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:13px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Dashboard Summary</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Dashboard Summary (" + m.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:13px;'>";
     exportData.forEach(function(r, idx) {
       h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:8px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:8px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
@@ -7525,7 +7525,7 @@ window.exportReports = function(format) {
     var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(row){ return row.join(" : "); }).join("\r\n");
     var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   } else if (format === 'doc') {
-    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+    var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
     exportData.forEach(function(row, idx) {
       h += "<tr>" + row.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
     });
