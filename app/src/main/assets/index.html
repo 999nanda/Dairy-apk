@@ -79,6 +79,155 @@
       return isNaN(t) ? 0 : t;
     };
 
+    // Universal Mobile + Desktop Safe File Download Engine (CSV, Word, Text, JSON, HTML)
+    (function() {
+      var blobRegistry = {};
+      var origCreateObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function(obj) {
+        var u = origCreateObjectURL(obj);
+        if (obj instanceof Blob) {
+          blobRegistry[u] = obj;
+          setTimeout(function() { delete blobRegistry[u]; }, 180000);
+        }
+        return u;
+      };
+
+      function sanitizeDownloadName(name) {
+        return String(name || 'Nanda_Dairy_File').replace(/[\\/:*?"<>|]+/g, '_').trim();
+      }
+
+      function dataUriToBlob(dataUri) {
+        var commaIdx = dataUri.indexOf(',');
+        if (commaIdx === -1) return null;
+        var meta = dataUri.slice(5, commaIdx);
+        var raw = dataUri.slice(commaIdx + 1);
+        var mime = (meta.split(';')[0] || 'application/octet-stream').trim();
+        var isBase64 = /;base64/i.test(meta);
+        if (isBase64) {
+          var bin = atob(raw);
+          var arr = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return new Blob([arr], { type: mime });
+        }
+        var decoded = raw;
+        try { decoded = decodeURIComponent(raw); }
+        catch (e1) {
+          try { decoded = decodeURI(raw); } catch (e2) { decoded = raw; }
+        }
+        var fullMime = mime.indexOf('charset') === -1 ? (mime + ';charset=utf-8') : mime;
+        return new Blob([decoded], { type: fullMime });
+      }
+
+      function showMobileDownloadBar(blobUrl, blob, fileName) {
+        var existing = document.getElementById('nandaMobileDownloadBar');
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+        var bar = document.createElement('div');
+        bar.id = 'nandaMobileDownloadBar';
+        bar.style.cssText = 'position:fixed; left:10px; right:10px; bottom:14px; z-index:99999; background:#1b5e20; color:#fff; padding:12px 14px; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.35); display:flex; flex-direction:column; gap:8px; font-family:Segoe UI,sans-serif; max-width:460px; margin:0 auto;';
+
+        var topRow = document.createElement('div');
+        topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
+        var label = document.createElement('div');
+        label.style.cssText = 'font-size:12.5px; font-weight:600; word-break:break-all;';
+        label.textContent = '📄 ' + fileName;
+        var closeBtn = document.createElement('button');
+        closeBtn.textContent = '✕';
+        closeBtn.style.cssText = 'background:rgba(255,255,255,0.2); border:none; color:#fff; width:26px; height:26px; border-radius:50%; cursor:pointer; font-weight:bold; flex-shrink:0;';
+        closeBtn.onclick = function() { if (bar.parentNode) bar.parentNode.removeChild(bar); };
+        topRow.appendChild(label);
+        topRow.appendChild(closeBtn);
+
+        var btnRow = document.createElement('div');
+        btnRow.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap;';
+
+        var dlLink = document.createElement('a');
+        dlLink.href = blobUrl;
+        dlLink.download = fileName;
+        dlLink.setAttribute('data-nanda-direct', '1');
+        dlLink.textContent = '📥 ফাইল সেভ / ডাউনলোড';
+        dlLink.style.cssText = 'flex:1; text-align:center; background:#ffffff; color:#1b5e20; text-decoration:none; padding:8px 10px; border-radius:8px; font-size:12.5px; font-weight:700;';
+        btnRow.appendChild(dlLink);
+
+        if (blob && typeof File !== 'undefined' && navigator.share) {
+          try {
+            var shareFile = new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
+            if (!navigator.canShare || navigator.canShare({ files: [shareFile] })) {
+              var shareBtn = document.createElement('button');
+              shareBtn.textContent = '📤 Share / Save';
+              shareBtn.style.cssText = 'flex:1; background:#ffca28; color:#1b5e20; border:none; padding:8px 10px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;';
+              shareBtn.onclick = function() {
+                navigator.share({ files: [shareFile], title: fileName }).catch(function() {});
+              };
+              btnRow.appendChild(shareBtn);
+            }
+          } catch (e) {}
+        }
+
+        bar.appendChild(topRow);
+        bar.appendChild(btnRow);
+        document.body.appendChild(bar);
+
+        setTimeout(function() {
+          if (bar.parentNode) bar.parentNode.removeChild(bar);
+        }, 20000);
+      }
+
+      var origAnchorClick = HTMLAnchorElement.prototype.click;
+
+      window.downloadFileSafeBlob = function(blob, fileName, existingBlobUrl) {
+        var cleanName = sanitizeDownloadName(fileName);
+        var url = existingBlobUrl || origCreateObjectURL(blob);
+        if (blob) blobRegistry[url] = blob;
+
+        var safeA = document.createElement('a');
+        safeA.href = url;
+        safeA.download = cleanName;
+        safeA.rel = 'noopener';
+        safeA.style.display = 'none';
+        safeA.setAttribute('data-nanda-direct', '1');
+        document.body.appendChild(safeA);
+
+        try {
+          origAnchorClick.call(safeA);
+        } catch (e) {
+          try { window.open(url, '_blank'); } catch (e2) {}
+        }
+
+        var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (window.innerWidth <= 820 && ('ontouchstart' in window));
+        if (isMobile) {
+          showMobileDownloadBar(url, blob, cleanName);
+        }
+
+        setTimeout(function() {
+          if (safeA.parentNode) safeA.parentNode.removeChild(safeA);
+          if (!existingBlobUrl) {
+            try { URL.revokeObjectURL(url); } catch (e) {}
+          }
+        }, 65000);
+      };
+
+      HTMLAnchorElement.prototype.click = function() {
+        var dlAttr = this.getAttribute('download');
+        var hrefAttr = this.getAttribute('href') || '';
+        if (dlAttr && !this.getAttribute('data-nanda-direct') && (hrefAttr.indexOf('data:') === 0 || hrefAttr.indexOf('blob:') === 0)) {
+          var cleanName = sanitizeDownloadName(dlAttr);
+          if (hrefAttr.indexOf('data:') === 0) {
+            var convertedBlob = dataUriToBlob(hrefAttr);
+            if (convertedBlob) {
+              window.downloadFileSafeBlob(convertedBlob, cleanName, null);
+              return;
+            }
+          } else if (hrefAttr.indexOf('blob:') === 0) {
+            var knownBlob = blobRegistry[hrefAttr] || null;
+            window.downloadFileSafeBlob(knownBlob, cleanName, hrefAttr);
+            return;
+          }
+        }
+        return origAnchorClick.apply(this, arguments);
+      };
+    })();
+
     window.getPaymentsArray = function(payments) {
       if (!payments) return [];
       if (Array.isArray(payments)) return payments;
