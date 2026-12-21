@@ -11,6 +11,7 @@
   <link rel="manifest" href="manifest.json">
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <!-- Firebase লাইব্রেরি -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -111,21 +112,86 @@
       }
     };
 
+    window.clearLoginError = function() {
+      var errEl = getEl('loginErr');
+      if (errEl) errEl.innerText = '';
+    };
+
+    window.handleLoginIdKey = function(event) {
+      if (event.key === 'Enter' || event.keyCode === 13) {
+        event.preventDefault();
+        var idEl = getEl('loginId');
+        var passEl = getEl('loginPass');
+        var errEl = getEl('loginErr');
+        var u = (idEl ? idEl.value : '').trim();
+        var p = (passEl ? passEl.value : '').trim();
+
+        if (!u) {
+          if (errEl) errEl.innerText = 'অনুগ্রহ করে User ID লিখুন!';
+          if (idEl) {
+            idEl.removeAttribute('readonly');
+            idEl.focus();
+          }
+          return;
+        }
+
+        if (!p) {
+          if (errEl) errEl.innerText = 'অনুগ্রহ করে Password লিখুন!';
+          if (passEl) {
+            passEl.removeAttribute('readonly');
+            passEl.focus();
+          }
+          return;
+        }
+
+        window.doLogin();
+      }
+    };
+
+    window.handleLoginPassKey = function(event) {
+      if (event.key === 'Enter' || event.keyCode === 13) {
+        event.preventDefault();
+        window.doLogin();
+      }
+    };
+
     window.doLogin = function() {
-      var u = (getEl('loginId') ? getEl('loginId').value : '').trim().toLowerCase();
-      var p = (getEl('loginPass') ? getEl('loginPass').value : '').trim();
+      var idEl = getEl('loginId');
+      var passEl = getEl('loginPass');
+      var errEl = getEl('loginErr');
+      var uRaw = (idEl ? idEl.value : '').trim();
+      var u = uRaw.toLowerCase();
+      var p = (passEl ? passEl.value : '').trim();
+
+      if (!uRaw) {
+        if (errEl) errEl.innerText = 'অনুগ্রহ করে User ID লিখুন!';
+        if (idEl) {
+          idEl.removeAttribute('readonly');
+          idEl.focus();
+        }
+        return;
+      }
+
+      if (!p) {
+        if (errEl) errEl.innerText = 'অনুগ্রহ করে Password লিখুন!';
+        if (passEl) {
+          passEl.removeAttribute('readonly');
+          passEl.focus();
+        }
+        return;
+      }
 
       if (u === 'nanda' && p === '1234') {
         try { localStorage.setItem('nanda_auth_status', 'logged_in'); } catch (e) {}
-        if (getEl('loginErr')) getEl('loginErr').innerText = '';
+        if (errEl) errEl.innerText = '';
         getEl('loginScreen').style.display = 'none';
         getEl('appBody').style.display = 'block';
         if (typeof window.listenAllData === 'function') {
           window.listenAllData();
         }
       } else {
-        if (getEl('loginErr')) {
-          getEl('loginErr').innerText = 'ভুল আইডি বা পাসওয়ার্ড!';
+        if (errEl) {
+          errEl.innerText = 'ভুল আইডি বা পাসওয়ার্ড!';
         }
       }
     };
@@ -182,6 +248,9 @@
         if (getEl('appBody')) getEl('appBody').style.display = 'block';
         if (typeof window.listenAllData === 'function') window.listenAllData();
       } else {
+        if (getEl('loginId')) getEl('loginId').value = '';
+        if (getEl('loginPass')) getEl('loginPass').value = '';
+        if (getEl('loginErr')) getEl('loginErr').innerText = '';
         if (getEl('loginScreen')) getEl('loginScreen').style.display = 'flex';
         if (getEl('appBody')) getEl('appBody').style.display = 'none';
       }
@@ -637,9 +706,17 @@
       <img src="https://cdn-icons-png.flaticon.com/512/2395/2395796.png" data-local-logo="logo.png" alt="Logo">
       <h2>Nanda Dairy & Agro</h2>
       <p style="font-size: 13px; color: #666; margin-bottom: 20px;">ফার্ম ম্যানেজমেন্ট সিস্টেমে স্বাগতম</p>
-      <div style="text-align: left; margin-bottom: 14px;"><label style="font-size: 12px; font-weight:600;">User ID</label><input type="text" id="loginId" placeholder="ইউজার আইডি" onkeydown="if(event.key==='Enter') window.doLogin()"></div>
-      <div style="text-align: left; margin-bottom: 20px;"><label style="font-size: 12px; font-weight:600;">Password</label><input type="password" id="loginPass" placeholder="পাসওয়ার্ড" onkeydown="if(event.key==='Enter') window.doLogin()"></div>
-      <button class="btn" style="width: 100%; padding: 11px; justify-content:center;" onclick="window.doLogin()">লগইন করুন</button>
+      <form autocomplete="off" onsubmit="event.preventDefault(); window.doLogin();">
+        <div style="text-align: left; margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight:600;">User ID</label>
+          <input type="text" id="loginId" name="nda_user_noauto" placeholder="ইউজার আইডি" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" readonly onfocus="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')" oninput="window.clearLoginError()" onkeydown="window.handleLoginIdKey(event)">
+        </div>
+        <div style="text-align: left; margin-bottom: 20px;">
+          <label style="font-size: 12px; font-weight:600;">Password</label>
+          <input type="password" id="loginPass" name="nda_pass_noauto" placeholder="পাসওয়ার্ড" autocomplete="new-password" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" readonly onfocus="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')" oninput="window.clearLoginError()" onkeydown="window.handleLoginPassKey(event)">
+        </div>
+        <button type="submit" class="btn" style="width: 100%; padding: 11px; justify-content:center;">লগইন করুন</button>
+      </form>
       <p id="loginErr" style="color: red; font-size: 12px; margin-top: 10px;"></p>
     </div>
   </div>
@@ -1757,12 +1834,42 @@
 
   <!-- মোডালসমূহ -->
   <div id="cattleFeedModal">
-    <div class="feed-modal-card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h2 id="modalCattleTitle" style="color:var(--primary); margin:0; border:none; padding:0;">গরুর খাদ্য ও পুষ্টি প্রোফাইল</h2>
-        <button class="action-btn btn-danger" onclick="closeCattleFeedModal()">✕ বন্ধ করুন</button>
+    <div class="feed-modal-card" style="max-width: 960px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 id="modalCattleTitle" style="color:var(--primary); margin:0; border:none; padding:0; font-size:17px;">🐄 গরুর সম্পূর্ণ প্রোফাইল ও রিপোর্ট</h2>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button class="action-btn" style="background:#6a1b9a; color:white; padding:6px 10px; border-radius:6px;" onclick="printCattleProfileCard()">🖨️ প্রিন্ট</button>
+          <button class="action-btn" style="background:#c62828; color:white; padding:6px 10px; border-radius:6px;" onclick="downloadCattleProfilePDF()">📥 PDF</button>
+          <button class="action-btn" style="background:#25D366; color:white; padding:6px 10px; border-radius:6px;" onclick="shareCattleProfileWhatsApp()">💬 WhatsApp</button>
+          <button class="action-btn" style="background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCattleProfile('csv')">📥 Excel (CSV)</button>
+          <button class="action-btn" style="background:#2b579a; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCattleProfile('doc')">📥 Word</button>
+          <button class="action-btn" style="background:#424242; color:white; padding:6px 10px; border-radius:6px;" onclick="exportCattleProfile('txt')">📥 Text</button>
+          <button class="action-btn btn-danger" style="padding:6px 10px; border-radius:6px;" onclick="closeCattleFeedModal()">✕ বন্ধ করুন</button>
+        </div>
       </div>
-      <div id="modalCattleContent" style="font-size:13.5px; line-height:1.8; margin-bottom:20px;"></div>
+
+      <div style="background:#f4fbf5; padding:10px 12px; border-radius:8px; border:1px solid #c8e6c9; margin-bottom:10px;">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <label style="font-size:12px; font-weight:bold; color:var(--primary);">বছর নির্বাচন:</label>
+            <select id="cowProfYear" onchange="applyCowProfileFilter('year')" style="padding:5px 8px; border-radius:6px; border:1px solid #bbb; font-weight:bold; width:auto;"></select>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <label style="font-size:12px; font-weight:bold; color:var(--primary);">নির্দিষ্ট তারিখ:</label>
+            <input type="date" id="cowProfDate" onchange="applyCowProfileFilter('date')" style="padding:5px; border-radius:6px; border:1px solid #bbb; width:auto;">
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <label style="font-size:12px; font-weight:bold; color:var(--primary);">📅 Custom Date:</label>
+            <input type="date" id="cowProfFrom" onchange="applyCowProfileFilter('custom')" style="padding:5px; border-radius:6px; border:1px solid #bbb; width:auto;">
+            <span style="font-size:12px; font-weight:bold; color:#555;">থেকে</span>
+            <input type="date" id="cowProfTo" onchange="applyCowProfileFilter('custom')" style="padding:5px; border-radius:6px; border:1px solid #bbb; width:auto;">
+          </div>
+          <button class="action-btn btn-warning" onclick="clearCowProfileFilter()" style="padding:6px 12px;">Clear/Reset</button>
+        </div>
+        <div id="cowProfMonthTabs" style="display:flex; gap:6px; overflow-x:auto; margin-top:10px; padding-bottom:4px; -webkit-overflow-scrolling:touch; white-space:nowrap;"></div>
+      </div>
+
+      <div id="modalCattleContent" style="font-size:13px; line-height:1.65; margin-bottom:10px;"></div>
     </div>
   </div>
 
@@ -2371,7 +2478,7 @@
 
       for (var smk in farmStore.semen) {
         var sm = farmStore.semen[smk];
-        if (!sm || !sm.batch) continue;
+        if (!sm || !sm.batch || sm.alertDismissed) continue;
         var smCnt = Number(sm.count) || 0;
         var smAl = Number(sm.alertLevel) || 0;
         if ((smAl > 0 && smCnt <= smAl) || smCnt <= 0) {
@@ -2560,7 +2667,8 @@
             '<button class="action-btn btn-danger" style="padding:6px 10px;" onclick="resolveHeatCheck(\'' + al.key + '\', \'Failed\')">✖ পুনরায় হিট</button>';
         } else if (al.type === 'semen') {
           actionButtons =
-            '<button class="action-btn btn-info" style="padding:6px 12px;" onclick="switchTab(\'semen\', document.querySelectorAll(\'nav button\')[12])">💉 সিমেন স্টক দেখুন</button>';
+            '<button class="action-btn btn-info" style="padding:6px 12px;" onclick="switchTab(\'semen\', document.querySelectorAll(\'nav button\')[12])">💉 সিমেন স্টক দেখুন</button>' +
+            '<button class="action-btn btn-danger" style="padding:6px 12px;" onclick="dismissSemenAlert(\'' + al.key + '\')">✖ প্রয়োজন নেই</button>';
         } else if (al.type === 'health') {
           actionButtons =
             '<button class="action-btn" style="background:#1b5e20; color:white; padding:6px 12px;" onclick="completeHealthAlert(\'' + al.key + '\')">✔ ফলো-আপ সম্পন্ন</button>' +
@@ -2652,6 +2760,18 @@
         farmStore.health[hKey].status = 'Recovered';
       }
       showAppToast('হেলথ ফলো-আপ সম্পন্ন হয়েছে!');
+      renderDashboardAlerts();
+    };
+
+    window.dismissSemenAlert = function(smKey) {
+      if (!smKey) return;
+      if (farmStore.semen && farmStore.semen[smKey]) {
+        farmStore.semen[smKey].alertDismissed = true;
+      }
+      if (db) {
+        db.ref('semen/' + smKey).update({ alertDismissed: true });
+      }
+      showAppToast('এই সিমেন স্টকের অ্যালার্ট ড্যাশবোর্ড থেকে মুছে ফেলা হয়েছে।');
       renderDashboardAlerts();
     };
 
@@ -3505,93 +3625,966 @@
       return res;
     }
 
-    window.openCattleFeedModal = function(tag) {
-      var cowInfo = findCattleByTag(tag);
+    window.currentCowProfTag = '';
+    window.currentCowProfYear = 'ALL';
+    window.currentCowProfMonth = 'ALL';
+    window.currentCowProfDate = '';
+    window.currentCowProfFrom = '';
+    window.currentCowProfTo = '';
+    window.currentCowProfChartMode = 'auto';
+    window._cowProfileChartInstance = null;
 
+    function cowProfNormalizeDateISO(dtStr) {
+      if (!dtStr || dtStr === '-' || dtStr === 'শুরু') return '';
+      var clean = String(dtStr).trim();
+      var parts = clean.split('-');
+      if (parts.length === 3 && parts[2].length === 4) {
+        return parts[2] + '-' + parts[1] + '-' + parts[0];
+      }
+      if (parts.length === 3 && parts[0].length === 4) {
+        return parts[0] + '-' + ('0' + parts[1]).slice(-2) + '-' + ('0' + parts[2]).slice(-2);
+      }
+      return '';
+    }
+
+    function cowProfMatchesDate(dtStr) {
+      var iso = cowProfNormalizeDateISO(dtStr);
+      if (window.currentCowProfDate) {
+        return iso === window.currentCowProfDate;
+      }
+      if (window.currentCowProfFrom || window.currentCowProfTo) {
+        if (!iso) return false;
+        if (window.currentCowProfFrom && iso < window.currentCowProfFrom) return false;
+        if (window.currentCowProfTo && iso > window.currentCowProfTo) return false;
+        return true;
+      }
+      if (window.currentCowProfYear === 'ALL') {
+        if (window.currentCowProfMonth !== 'ALL') {
+          return iso && iso.slice(5, 7) === window.currentCowProfMonth;
+        }
+        return true;
+      }
+      if (!iso) return false;
+      if (iso.slice(0, 4) !== window.currentCowProfYear) return false;
+      if (window.currentCowProfMonth !== 'ALL' && iso.slice(5, 7) !== window.currentCowProfMonth) return false;
+      return true;
+    }
+
+    function cowProfPeriodLabel() {
+      if (window.currentCowProfDate) {
+        return 'নির্দিষ্ট তারিখ: ' + formatDateBR(window.currentCowProfDate);
+      }
+      if (window.currentCowProfFrom || window.currentCowProfTo) {
+        var f = window.currentCowProfFrom ? formatDateBR(window.currentCowProfFrom) : 'শুরু';
+        var t = window.currentCowProfTo ? formatDateBR(window.currentCowProfTo) : 'আজ পর্যন্ত';
+        return 'Custom Date: ' + f + ' থেকে ' + t;
+      }
+      if (window.currentCowProfYear === 'ALL' && window.currentCowProfMonth === 'ALL') {
+        return 'সম্পূর্ণ ইতিহাস (All Time)';
+      }
+      var mNames = { '01':'Jan','02':'Feb','03':'Mar','04':'Apr','05':'May','06':'Jun','07':'Jul','08':'Aug','09':'Sep','10':'Oct','11':'Nov','12':'Dec' };
+      if (window.currentCowProfYear === 'ALL') {
+        return 'সব বছর - ' + (mNames[window.currentCowProfMonth] || window.currentCowProfMonth);
+      }
+      if (window.currentCowProfMonth === 'ALL') {
+        return 'বছর: ' + window.currentCowProfYear + ' (সব মাস)';
+      }
+      return (mNames[window.currentCowProfMonth] || window.currentCowProfMonth) + ' ' + window.currentCowProfYear;
+    }
+
+    function cowProfFormatMonthLabel(ym) {
+      if (!ym || ym.length < 7) return ym || '-';
+      var mNames = { '01':'Jan','02':'Feb','03':'Mar','04':'Apr','05':'May','06':'Jun','07':'Jul','08':'Aug','09':'Sep','10':'Oct','11':'Nov','12':'Dec' };
+      return (mNames[ym.slice(5, 7)] || ym.slice(5, 7)) + ' ' + ym.slice(0, 4);
+    }
+
+    window.setCowProfileChartMode = function(mode) {
+      window.currentCowProfChartMode = mode;
+      renderCattleProfileBody();
+    };
+
+    window.renderCowProfileMonthTabs = function() {
+      var tc = getEl('cowProfMonthTabs');
+      if (!tc) return;
+      var months = [
+        {val:'ALL',name:'ALL DATA'},{val:'01',name:'Jan'},{val:'02',name:'Feb'},{val:'03',name:'Mar'},{val:'04',name:'Apr'},
+        {val:'05',name:'May'},{val:'06',name:'Jun'},{val:'07',name:'Jul'},{val:'08',name:'Aug'},
+        {val:'09',name:'Sep'},{val:'10',name:'Oct'},{val:'11',name:'Nov'},{val:'12',name:'Dec'}
+      ];
+      var isDateOverride = !!(window.currentCowProfDate || window.currentCowProfFrom || window.currentCowProfTo);
+      tc.innerHTML = months.map(function(m) {
+        var act = !isDateOverride && (m.val === window.currentCowProfMonth);
+        return '<button onclick="setCowProfileMonth(\'' + m.val + '\')" style="padding:5px 12px; border:none; border-radius:20px; font-size:12px; font-weight:bold; cursor:pointer; background:' + (act ? 'var(--primary)' : '#e0e0e0') + '; color:' + (act ? 'white' : '#333') + '; flex-shrink:0;">' + m.name + '</button>';
+      }).join('');
+    };
+
+    window.setCowProfileMonth = function(mVal) {
+      window.currentCowProfDate = '';
+      window.currentCowProfFrom = '';
+      window.currentCowProfTo = '';
+      if (getEl('cowProfDate')) getEl('cowProfDate').value = '';
+      if (getEl('cowProfFrom')) getEl('cowProfFrom').value = '';
+      if (getEl('cowProfTo')) getEl('cowProfTo').value = '';
+      window.currentCowProfMonth = mVal;
+      if (mVal !== 'ALL' && window.currentCowProfYear === 'ALL') {
+        window.currentCowProfYear = new Date().getFullYear().toString();
+        if (getEl('cowProfYear')) getEl('cowProfYear').value = window.currentCowProfYear;
+      }
+      renderCowProfileMonthTabs();
+      renderCattleProfileBody();
+    };
+
+    window.applyCowProfileFilter = function(source) {
+      if (source === 'year') {
+        window.currentCowProfYear = getEl('cowProfYear') ? getEl('cowProfYear').value : 'ALL';
+        window.currentCowProfDate = '';
+        window.currentCowProfFrom = '';
+        window.currentCowProfTo = '';
+        if (getEl('cowProfDate')) getEl('cowProfDate').value = '';
+        if (getEl('cowProfFrom')) getEl('cowProfFrom').value = '';
+        if (getEl('cowProfTo')) getEl('cowProfTo').value = '';
+        if (window.currentCowProfYear === 'ALL') window.currentCowProfMonth = 'ALL';
+      } else if (source === 'date') {
+        var dVal = getEl('cowProfDate') ? getEl('cowProfDate').value : '';
+        window.currentCowProfDate = dVal;
+        window.currentCowProfFrom = '';
+        window.currentCowProfTo = '';
+        if (getEl('cowProfFrom')) getEl('cowProfFrom').value = '';
+        if (getEl('cowProfTo')) getEl('cowProfTo').value = '';
+        if (dVal) {
+          window.currentCowProfYear = dVal.slice(0, 4);
+          window.currentCowProfMonth = dVal.slice(5, 7);
+          if (getEl('cowProfYear')) getEl('cowProfYear').value = window.currentCowProfYear;
+        }
+      } else if (source === 'custom') {
+        window.currentCowProfDate = '';
+        if (getEl('cowProfDate')) getEl('cowProfDate').value = '';
+        window.currentCowProfFrom = getEl('cowProfFrom') ? getEl('cowProfFrom').value : '';
+        window.currentCowProfTo = getEl('cowProfTo') ? getEl('cowProfTo').value : '';
+      }
+      renderCowProfileMonthTabs();
+      renderCattleProfileBody();
+    };
+
+    window.clearCowProfileFilter = function() {
+      window.currentCowProfYear = 'ALL';
+      window.currentCowProfMonth = 'ALL';
+      window.currentCowProfDate = '';
+      window.currentCowProfFrom = '';
+      window.currentCowProfTo = '';
+      window.currentCowProfChartMode = 'auto';
+      if (getEl('cowProfYear')) getEl('cowProfYear').value = 'ALL';
+      if (getEl('cowProfDate')) getEl('cowProfDate').value = '';
+      if (getEl('cowProfFrom')) getEl('cowProfFrom').value = '';
+      if (getEl('cowProfTo')) getEl('cowProfTo').value = '';
+      renderCowProfileMonthTabs();
+      renderCattleProfileBody();
+    };
+
+    window.getCattleProfileData = function(tag) {
+      var cowInfo = findCattleByTag(tag);
+      var tagUp = (tag || '').trim().toUpperCase();
+
+      var milkRows = [];
+      var totalMilkL = 0, fatSum = 0, fatCnt = 0, snfSum = 0, snfCnt = 0;
+      var milkDaysSet = {};
+      for (var mk in farmStore.milk) {
+        var m = farmStore.milk[mk];
+        if (m && (m.cow || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(m.date)) {
+          var l = Number(m.liters) || 0;
+          totalMilkL += l;
+          if (m.date) milkDaysSet[m.date] = true;
+          if (Number(m.fat) > 0) { fatSum += Number(m.fat); fatCnt++; }
+          if (Number(m.snf) > 0) { snfSum += Number(m.snf); snfCnt++; }
+          milkRows.push(m);
+        }
+      }
+      milkRows.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+      var estMilkIncome = totalMilkL * 50;
+
+      var feedRows = [];
+      var totalFeedCost = 0, totalFeedKg = 0;
+      for (var fk in farmStore.feedRations) {
+        var f = farmStore.feedRations[fk];
+        if (f && (f.cowTag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(f.date)) {
+          totalFeedCost += Number(f.totalCost) || 0;
+          totalFeedKg += Number(f.pellet) || 0;
+          feedRows.push(f);
+        }
+      }
+      feedRows.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+
+      var healthRows = [];
+      var totalHealthCost = 0;
+      for (var hk in farmStore.health) {
+        var h = farmStore.health[hk];
+        if (h && (h.cowTag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(h.date)) {
+          totalHealthCost += Number(h.cost) || 0;
+          healthRows.push(h);
+        }
+      }
+      healthRows.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+
+      var vacRows = [];
+      var totalVacCost = 0;
+      for (var vk in farmStore.vaccine) {
+        var v = farmStore.vaccine[vk];
+        if (v && (v.tag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(v.date)) {
+          totalVacCost += Number(v.cost) || 0;
+          vacRows.push(v);
+        }
+      }
+      vacRows.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+
+      var dewormRows = [];
+      var totalDewormCost = 0;
+      for (var dk in farmStore.deworm) {
+        var d = farmStore.deworm[dk];
+        if (d && (d.tag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(d.date)) {
+          totalDewormCost += Number(d.cost) || 0;
+          dewormRows.push(d);
+        }
+      }
+      dewormRows.sort(function(a, b) { return parseDateToTime(b.date) - parseDateToTime(a.date); });
+
+      var breedingRows = [];
+      var totalAiCost = 0;
+      for (var bk in farmStore.breeding) {
+        var b = farmStore.breeding[bk];
+        if (b && (b.tag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(b.aiDate || b.actCalvingDate || b.expCalvingDate)) {
+          totalAiCost += Number(b.aiCost) || 0;
+          breedingRows.push(b);
+        }
+      }
+      breedingRows.sort(function(a, b) { return parseDateToTime(b.aiDate) - parseDateToTime(a.aiDate); });
+
+      var insRows = [];
+      var totalInsCost = 0;
+      for (var ik in farmStore.insurance) {
+        var ins = farmStore.insurance[ik];
+        if (ins && (ins.cowTag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(ins.startDate || ins.dueDate)) {
+          totalInsCost += Number(ins.amount) || 0;
+          insRows.push(ins);
+        }
+      }
+      insRows.sort(function(a, b) { return parseDateToTime(b.startDate || b.dueDate) - parseDateToTime(a.startDate || a.dueDate); });
+
+      // Offspring / Calf List (matches Dam or Sire)
+      var offspringRows = [];
+      for (var ck in farmStore.cattle) {
+        var ct = farmStore.cattle[ck];
+        if (!ct || !ct.tag) continue;
+        if ((ct.tag || '').trim().toUpperCase() === tagUp) continue;
+        var damUp = (ct.dam || '').trim().toUpperCase();
+        var sireUp = (ct.sire || '').trim().toUpperCase();
+        if (damUp === tagUp || sireUp === tagUp) {
+          offspringRows.push({
+            tag: ct.tag,
+            relation: damUp === tagUp ? 'মা (Dam)' : 'বাবা (Sire)',
+            breed: ct.breed || '-',
+            generation: ct.generation || '-',
+            dob: ct.dob || '',
+            status: ct.status || '-',
+            weight: ct.weight || 0,
+            lactation: ct.lactation || 0,
+            milkDay: ct.milkDay || 0
+          });
+        }
+      }
+      offspringRows.sort(function(a, b) { return parseDateToTime(b.dob) - parseDateToTime(a.dob); });
+
+      var totalMedAiCost = totalHealthCost + totalVacCost + totalDewormCost + totalAiCost;
+      var totalAllExpense = totalFeedCost + totalMedAiCost + totalInsCost;
+      var netCowProfit = estMilkIncome - totalAllExpense;
+      var milkDays = Object.keys(milkDaysSet).length;
+      var costPerLiter = totalMilkL > 0 ? (totalAllExpense / totalMilkL) : 0;
+      var feedCostPerLiter = totalMilkL > 0 ? (totalFeedCost / totalMilkL) : 0;
+
+      // Build Trend Series (Daily or Monthly)
+      var distinctMonths = {};
+      milkRows.forEach(function(m) { var iso = cowProfNormalizeDateISO(m.date); if (iso) distinctMonths[iso.slice(0, 7)] = true; });
+      feedRows.forEach(function(f) { var iso = cowProfNormalizeDateISO(f.date); if (iso) distinctMonths[iso.slice(0, 7)] = true; });
+      var effectiveChartMode = window.currentCowProfChartMode;
+      if (effectiveChartMode === 'auto') {
+        if (window.currentCowProfDate || window.currentCowProfMonth !== 'ALL' || Object.keys(distinctMonths).length <= 2) {
+          effectiveChartMode = 'daily';
+        } else {
+          effectiveChartMode = 'monthly';
+        }
+      }
+
+      var bucketMap = {};
+      var addBucket = function(dtStr, milkAdd, expAdd) {
+        var iso = cowProfNormalizeDateISO(dtStr);
+        if (!iso) return;
+        var bKey = effectiveChartMode === 'monthly' ? iso.slice(0, 7) : iso;
+        if (!bucketMap[bKey]) {
+          bucketMap[bKey] = {
+            key: bKey,
+            label: effectiveChartMode === 'monthly' ? cowProfFormatMonthLabel(bKey) : formatDateBR(bKey),
+            milk: 0,
+            expense: 0
+          };
+        }
+        bucketMap[bKey].milk += (Number(milkAdd) || 0);
+        bucketMap[bKey].expense += (Number(expAdd) || 0);
+      };
+
+      milkRows.forEach(function(m) { addBucket(m.date, m.liters, 0); });
+      feedRows.forEach(function(f) { addBucket(f.date, 0, f.totalCost); });
+      healthRows.forEach(function(h) { addBucket(h.date, 0, h.cost); });
+      vacRows.forEach(function(v) { addBucket(v.date, 0, v.cost); });
+      dewormRows.forEach(function(d) { addBucket(d.date, 0, d.cost); });
+      breedingRows.forEach(function(b) { addBucket(b.aiDate, 0, b.aiCost); });
+
+      var chartSeries = Object.keys(bucketMap).sort().map(function(k) { return bucketMap[k]; });
+
+      // Analyze Milk Increase / Decrease Trend
+      var milkOnlySeries = chartSeries.filter(function(pt) { return pt.milk > 0; });
+      var trendSummary = {
+        mode: effectiveChartMode,
+        direction: 'none',
+        html: 'ℹ️ নির্বাচিত সময়ে দুধের তুলনামূলক ট্রেন্ড দেখার মতো পর্যাপ্ত রেকর্ড নেই।',
+        plainText: 'নির্বাচিত সময়ে দুধের তুলনামূলক ট্রেন্ডের পর্যাপ্ত রেকর্ড নেই।',
+        peak: null,
+        lowest: null
+      };
+
+      if (milkOnlySeries.length === 1) {
+        var onlyPt = milkOnlySeries[0];
+        trendSummary.peak = onlyPt;
+        trendSummary.lowest = onlyPt;
+        trendSummary.html = 'ℹ️ শুধুমাত্র ১টি ' + (effectiveChartMode === 'monthly' ? 'মাসের' : 'তারিখের') + ' (<strong>' + onlyPt.label + '</strong>: ' + onlyPt.milk.toFixed(1) + ' L) দুধের রেকর্ড আছে।';
+        trendSummary.plainText = onlyPt.label + ': ' + onlyPt.milk.toFixed(1) + ' L (১টি রেকর্ড)';
+      } else if (milkOnlySeries.length >= 2) {
+        var peak = milkOnlySeries[0];
+        var lowest = milkOnlySeries[0];
+        milkOnlySeries.forEach(function(pt) {
+          if (pt.milk > peak.milk) peak = pt;
+          if (pt.milk < lowest.milk) lowest = pt;
+        });
+        trendSummary.peak = peak;
+        trendSummary.lowest = lowest;
+
+        var last = milkOnlySeries[milkOnlySeries.length - 1];
+        var prev = milkOnlySeries[milkOnlySeries.length - 2];
+        var unitWord = effectiveChartMode === 'monthly' ? 'মাস' : 'দিন';
+
+        if (last.milk < prev.milk) {
+          var startIdx = milkOnlySeries.length - 2;
+          while (startIdx > 0 && milkOnlySeries[startIdx].milk < milkOnlySeries[startIdx - 1].milk) {
+            startIdx--;
+          }
+          var startPt = milkOnlySeries[startIdx];
+          var streakSteps = (milkOnlySeries.length - 1) - startIdx;
+          var diffL = startPt.milk - last.milk;
+          var pct = startPt.milk > 0 ? ((diffL / startPt.milk) * 100).toFixed(1) : '0.0';
+          trendSummary.direction = 'down';
+          trendSummary.html = '📉 <strong style="color:#c62828;">' + startPt.label + ' থেকে দুধ কমছে!</strong> (' + startPt.milk.toFixed(1) + ' L → <strong>' + last.milk.toFixed(1) + ' L</strong>, -' + diffL.toFixed(1) + ' L / -' + pct + '%' + (streakSteps >= 2 ? ', টানা ' + streakSteps + ' ' + unitWord + ' ধরে কমছে' : '') + ')';
+          trendSummary.plainText = startPt.label + ' থেকে দুধ কমছে (' + startPt.milk.toFixed(1) + ' L থেকে ' + last.milk.toFixed(1) + ' L, -' + pct + '%)';
+        } else if (last.milk > prev.milk) {
+          var upIdx = milkOnlySeries.length - 2;
+          while (upIdx > 0 && milkOnlySeries[upIdx].milk > milkOnlySeries[upIdx - 1].milk) {
+            upIdx--;
+          }
+          var upStart = milkOnlySeries[upIdx];
+          var upSteps = (milkOnlySeries.length - 1) - upIdx;
+          var upDiff = last.milk - upStart.milk;
+          var upPct = upStart.milk > 0 ? ((upDiff / upStart.milk) * 100).toFixed(1) : '0.0';
+          trendSummary.direction = 'up';
+          trendSummary.html = '📈 <strong style="color:#1b5e20;">' + upStart.label + ' থেকে দুধ বাড়ছে!</strong> (' + upStart.milk.toFixed(1) + ' L → <strong>' + last.milk.toFixed(1) + ' L</strong>, +' + upDiff.toFixed(1) + ' L / +' + upPct + '%' + (upSteps >= 2 ? ', টানা ' + upSteps + ' ' + unitWord + ' ধরে বাড়ছে' : '') + ')';
+          trendSummary.plainText = upStart.label + ' থেকে দুধ বাড়ছে (' + upStart.milk.toFixed(1) + ' L থেকে ' + last.milk.toFixed(1) + ' L, +' + upPct + '%)';
+        } else {
+          trendSummary.direction = 'flat';
+          trendSummary.html = '➖ <strong>' + prev.label + '</strong> থেকে দুধ স্থিতিশীল আছে (<strong>' + last.milk.toFixed(1) + ' L</strong>)।';
+          trendSummary.plainText = prev.label + ' থেকে দুধ স্থিতিশীল (' + last.milk.toFixed(1) + ' L)';
+        }
+      }
+
+      return {
+        tag: tag,
+        cowInfo: cowInfo,
+        periodLabel: cowProfPeriodLabel(),
+        milkRows: milkRows,
+        totalMilkL: totalMilkL,
+        milkDays: milkDays,
+        avgMilkPerDay: milkDays > 0 ? (totalMilkL / milkDays) : 0,
+        avgFat: fatCnt > 0 ? (fatSum / fatCnt) : 0,
+        avgSnf: snfCnt > 0 ? (snfSum / snfCnt) : 0,
+        estMilkIncome: estMilkIncome,
+        feedRows: feedRows,
+        totalFeedCost: totalFeedCost,
+        totalFeedKg: totalFeedKg,
+        healthRows: healthRows,
+        totalHealthCost: totalHealthCost,
+        vacRows: vacRows,
+        totalVacCost: totalVacCost,
+        dewormRows: dewormRows,
+        totalDewormCost: totalDewormCost,
+        breedingRows: breedingRows,
+        totalAiCost: totalAiCost,
+        insRows: insRows,
+        totalInsCost: totalInsCost,
+        offspringRows: offspringRows,
+        totalMedAiCost: totalMedAiCost,
+        totalAllExpense: totalAllExpense,
+        netCowProfit: netCowProfit,
+        costPerLiter: costPerLiter,
+        feedCostPerLiter: feedCostPerLiter,
+        chartSeries: chartSeries,
+        effectiveChartMode: effectiveChartMode,
+        trendSummary: trendSummary
+      };
+    };
+
+    window.renderCowProfileTrendChart = function(p) {
+      var canvas = getEl('cowProfileTrendChart');
+      if (!canvas || typeof Chart === 'undefined') return;
+      if (window._cowProfileChartInstance) {
+        try { window._cowProfileChartInstance.destroy(); } catch (e) {}
+        window._cowProfileChartInstance = null;
+      }
+      if (!p.chartSeries || p.chartSeries.length === 0) return;
+
+      var labels = p.chartSeries.map(function(pt) { return pt.label; });
+      var milkData = p.chartSeries.map(function(pt) { return Number(pt.milk.toFixed(1)); });
+      var expData = p.chartSeries.map(function(pt) { return Math.round(pt.expense); });
+
+      window._cowProfileChartInstance = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              type: 'line',
+              label: 'দুধ উৎপাদন (L)',
+              data: milkData,
+              borderColor: '#0288d1',
+              backgroundColor: 'rgba(2, 136, 209, 0.14)',
+              borderWidth: 2.5,
+              pointRadius: 4,
+              pointBackgroundColor: '#0288d1',
+              tension: 0.3,
+              fill: true,
+              yAxisID: 'yMilk'
+            },
+            {
+              type: 'bar',
+              label: 'মোট খরচ (₹)',
+              data: expData,
+              backgroundColor: 'rgba(230, 81, 0, 0.45)',
+              borderColor: '#e65100',
+              borderWidth: 1,
+              borderRadius: 4,
+              yAxisID: 'yExp'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+          },
+          scales: {
+            yMilk: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              title: { display: true, text: 'দুধ (L)', color: '#0288d1', font: { size: 11, weight: 'bold' } }
+            },
+            yExp: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: 'খরচ (₹)', color: '#e65100', font: { size: 11, weight: 'bold' } }
+            }
+          }
+        }
+      });
+    };
+
+    window.renderCattleProfileBody = function() {
+      var tag = window.currentCowProfTag;
+      var contentEl = getEl('modalCattleContent');
+      if (!tag || !contentEl) return;
+
+      var p = getCattleProfileData(tag);
+      var c = p.cowInfo || {};
+
+      var html = '<div style="background:#e8f5e9; padding:12px; border-radius:8px; margin-bottom:10px; border-left:4px solid #1b5e20;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">' +
+          '<strong style="font-size:14.5px; color:#1b5e20;">🐄 Tag: ' + tag + ' (' + (c.breed || '-') + (c.breedType ? ' - ' + c.breedType : '') + ')</strong>' +
+          '<span style="background:#1b5e20; color:white; padding:3px 10px; border-radius:20px; font-size:11.5px; font-weight:600;">📅 ' + p.periodLabel + '</span>' +
+        '</div>' +
+        '<strong>ল্যাকটেশন (Lactation/বিয়ান):</strong> ' + (c.lactation || 0) + ' | ' +
+        '<strong>স্ট্যাটাস:</strong> ' + (c.status || '-') + ' | ' +
+        '<strong>জেনারেশন:</strong> ' + (c.generation || '-') + ' | ' +
+        '<strong>ওজন:</strong> ' + (c.weight || 0) + ' kg<br>' +
+        '<strong>জন্ম তারিখ (DOB):</strong> ' + formatDateBR(c.dob) + ' | ' +
+        '<strong>বাবা/সিমেন:</strong> ' + (c.sire || '-') + ' | ' +
+        '<strong>মা:</strong> ' + (c.dam || '-') +
+        (c.expCalving ? ' | <strong>সম্ভাব্য প্রসব:</strong> ' + formatDateBR(c.expCalving) : '') +
+        ((Number(c.purchasePrice) > 0 || Number(c.salePrice) > 0) ? ('<br><strong>কেনার দাম:</strong> ₹ ' + (Number(c.purchasePrice) || 0).toLocaleString() + (Number(c.salePrice) > 0 ? ' | <strong>বিক্রি দাম:</strong> ₹ ' + Number(c.salePrice).toLocaleString() : '')) : '') +
+      '</div>';
+
+      // KPI Summary Cards (including Cost per Liter)
+      var cplColor = p.totalMilkL > 0 ? (p.costPerLiter <= 35 ? '#1b5e20' : (p.costPerLiter <= 50 ? '#e65100' : '#c62828')) : '#555';
+      html += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px; margin-bottom:14px; text-align:center;">' +
+        '<div style="background:#e3f2fd; padding:9px; border-radius:8px; border-top:3px solid #0288d1;"><small style="color:#555;">🥛 মোট দুধ (' + p.milkDays + ' দিন)</small><br><strong style="color:#0288d1; font-size:15px;">' + p.totalMilkL.toFixed(1) + ' L</strong><br><small style="color:#0277bd;">গড়: ' + p.avgMilkPerDay.toFixed(1) + ' L/দিন | আয় ≈ ₹ ' + Math.round(p.estMilkIncome).toLocaleString() + '</small></div>' +
+        '<div style="background:#fff3e0; padding:9px; border-radius:8px; border-top:3px solid #e65100;"><small style="color:#555;">🌾 মোট খাবার (Feed)</small><br><strong style="color:#e65100; font-size:15px;">₹ ' + Math.round(p.totalFeedCost).toLocaleString() + '</strong><br><small style="color:#ef6c00;">' + p.totalFeedKg.toFixed(1) + ' kg (' + p.feedRows.length + ' রেকর্ড)</small></div>' +
+        '<div style="background:#fce4ec; padding:9px; border-radius:8px; border-top:3px solid #c2185b;"><small style="color:#555;">🩺 চিকিৎসা • টিকা • কৃমি • AI</small><br><strong style="color:#c2185b; font-size:15px;">₹ ' + Math.round(p.totalMedAiCost).toLocaleString() + '</strong><br><small style="color:#ad1457;">চিকি:₹' + Math.round(p.totalHealthCost) + ' | টিকা:₹' + Math.round(p.totalVacCost) + ' | কৃমি:₹' + Math.round(p.totalDewormCost) + ' | AI:₹' + Math.round(p.totalAiCost) + '</small></div>' +
+        '<div style="background:#ffebee; padding:9px; border-radius:8px; border-top:3px solid #c62828;"><small style="color:#555;">💸 মোট খরচ (সর্বমোট)</small><br><strong style="color:#c62828; font-size:15px;">₹ ' + Math.round(p.totalAllExpense).toLocaleString() + '</strong>' + (p.totalInsCost > 0 ? '<br><small style="color:#b71c1c;">বীমা/লোনসহ: ₹' + Math.round(p.totalInsCost) + '</small>' : '<br><small style="color:#b71c1c;">খাবার + চিকিৎসা + টিকা + AI</small>') + '</div>' +
+        '<div style="background:#f3e5f5; padding:9px; border-radius:8px; border-top:3px solid #7b1fa2;"><small style="color:#555;">🧮 প্রতি লিটার দুধের খরচ</small><br><strong style="color:' + cplColor + '; font-size:15px;">' + (p.totalMilkL > 0 ? ('₹ ' + p.costPerLiter.toFixed(2) + ' / L') : '-') + '</strong><br><small style="color:#6a1b9a;">' + (p.totalMilkL > 0 ? ('শুধু খাবার: ₹ ' + p.feedCostPerLiter.toFixed(2) + ' / L') : 'দুধের রেকর্ড নেই') + '</small></div>' +
+        '<div style="background:' + (p.netCowProfit >= 0 ? '#e8f5e9' : '#ffebee') + '; padding:9px; border-radius:8px; border-top:3px solid ' + (p.netCowProfit >= 0 ? '#1b5e20' : '#c62828') + ';"><small style="color:#555;">📈 আনুমানিক নিট লাভ</small><br><strong style="color:' + (p.netCowProfit >= 0 ? '#1b5e20' : '#c62828') + '; font-size:15px;">₹ ' + Math.round(p.netCowProfit).toLocaleString() + '</strong><br><small style="color:#555;">' + (p.avgFat > 0 ? 'Fat: ' + p.avgFat.toFixed(1) + '%' : '') + (p.avgSnf > 0 ? ' | SNF: ' + p.avgSnf.toFixed(1) + '%' : '') + '</small></div>' +
+      '</div>';
+
+      // Mini Chart + Increase/Decrease Trend Analysis Box
+      var trendBg = p.trendSummary.direction === 'down' ? '#ffebee' : (p.trendSummary.direction === 'up' ? '#e8f5e9' : '#f5f5f5');
+      var trendBorder = p.trendSummary.direction === 'down' ? '#ef9a9a' : (p.trendSummary.direction === 'up' ? '#a5d6a7' : '#ddd');
+      html += '<div style="background:#fafafa; border:1px solid #e0e0e0; border-radius:10px; padding:12px; margin-bottom:14px;">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">' +
+          '<strong style="color:#1b5e20; font-size:13.5px;">📈 গরুর দুধ ও খরচের মিনি চার্ট (' + (p.effectiveChartMode === 'monthly' ? 'মাসভিত্তিক' : 'তারিখভিত্তিক') + ')</strong>' +
+          '<div style="display:flex; gap:6px;">' +
+            '<button onclick="setCowProfileChartMode(\'daily\')" style="padding:4px 10px; border:none; border-radius:14px; font-size:11.5px; font-weight:bold; cursor:pointer; background:' + (p.effectiveChartMode === 'daily' ? '#0288d1' : '#e0e0e0') + '; color:' + (p.effectiveChartMode === 'daily' ? 'white' : '#333') + ';">📅 তারিখভিত্তিক</button>' +
+            '<button onclick="setCowProfileChartMode(\'monthly\')" style="padding:4px 10px; border:none; border-radius:14px; font-size:11.5px; font-weight:bold; cursor:pointer; background:' + (p.effectiveChartMode === 'monthly' ? '#0288d1' : '#e0e0e0') + '; color:' + (p.effectiveChartMode === 'monthly' ? 'white' : '#333') + ';">📆 মাসভিত্তিক</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="background:' + trendBg + '; border:1px solid ' + trendBorder + '; border-radius:8px; padding:8px 10px; margin-bottom:10px; font-size:12.5px;">' +
+          '<div>' + p.trendSummary.html + '</div>' +
+          (p.trendSummary.peak && p.trendSummary.lowest && p.trendSummary.peak.key !== p.trendSummary.lowest.key
+            ? '<div style="margin-top:4px; font-size:12px; color:#444;">🏆 <strong>সর্বোচ্চ:</strong> ' + p.trendSummary.peak.milk.toFixed(1) + ' L (' + p.trendSummary.peak.label + ') &nbsp;|&nbsp; ⚠️ <strong>সর্বনিম্ন:</strong> ' + p.trendSummary.lowest.milk.toFixed(1) + ' L (' + p.trendSummary.lowest.label + ')</div>'
+            : '') +
+        '</div>' +
+        (p.chartSeries.length > 0
+          ? '<div style="position:relative; height:220px;"><canvas id="cowProfileTrendChart"></canvas></div>'
+          : '<div style="text-align:center; padding:18px; color:#777; font-size:12.5px;">নির্বাচিত সময়ে চার্ট দেখানোর মতো কোনো দুধ বা খরচের রেকর্ড নেই।</div>') +
+      '</div>';
+
+      // 1. Milk Production History
+      html += '<div style="margin-top:12px;"><strong style="color:#0277bd;">🥛 দুধ উৎপাদন ইতিহাস (' + p.milkRows.length + ' টি রেকর্ড • মোট ' + p.totalMilkL.toFixed(1) + ' L):</strong>' +
+        '<div class="table-container" style="max-height:190px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#e3f2fd;"><th>তারিখ</th><th>সেশন</th><th>পরিমাণ (L)</th><th>Fat %</th><th>SNF %</th><th>CLR</th></tr></thead><tbody>';
+      if (p.milkRows.length === 0) {
+        html += '<tr><td colspan="6" style="text-align:center; color:#777;">নির্বাচিত সময়ে দুধ উৎপাদনের কোনো রেকর্ড নেই।</td></tr>';
+      } else {
+        p.milkRows.forEach(function(m) {
+          html += '<tr><td>' + formatDateBR(m.date) + '</td><td>' + (m.session || '-') + '</td><td style="font-weight:bold; color:#0277bd;">' + (Number(m.liters) || 0).toFixed(1) + ' L</td><td>' + (m.fat || '-') + '</td><td>' + (m.snf || '-') + '</td><td>' + (m.clr || '-') + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 2. Feed & Ration History
+      html += '<div style="margin-top:14px;"><strong style="color:#e65100;">🌾 খাদ্য ও রেশন ইতিহাস (' + p.feedRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalFeedCost).toLocaleString() + '):</strong>' +
+        '<div class="table-container" style="max-height:190px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#fff3e0;"><th>তারিখ</th><th>ফিড (কেজি)</th><th>রেট (₹)</th><th>ঘাস (কাঁচা/শুকনো)</th><th>সাপ্লিমেন্ট (₹)</th><th>মোট খরচ (₹)</th></tr></thead><tbody>';
+      if (p.feedRows.length === 0) {
+        html += '<tr><td colspan="6" style="text-align:center; color:#777;">নির্বাচিত সময়ে কোনো রেশন রেকর্ড নেই।</td></tr>';
+      } else {
+        p.feedRows.forEach(function(r) {
+          var fod = ((r.greenFodder || 0) + ' / ' + (r.dryFodder || 0) + ' kg');
+          html += '<tr><td>' + formatDateBR(r.date) + '</td><td>' + (r.pellet || 0) + ' kg</td><td>₹ ' + (r.avgCostPerKg || 0) + '</td><td>' + fod + '</td><td>₹ ' + (r.suppCost || 0) + '</td><td style="color:green; font-weight:bold;">₹ ' + (r.totalCost || 0) + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 3. Health & Treatment History
+      html += '<div style="margin-top:14px;"><strong style="color:#c2185b;">🩺 চিকিৎসা ও স্বাস্থ্য ইতিহাস (' + p.healthRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalHealthCost).toLocaleString() + '):</strong>' +
+        '<div class="table-container" style="max-height:190px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#fce4ec;"><th>তারিখ</th><th>রোগ / ধরন</th><th>ওষুধ ও বিবরণ</th><th>ডাক্তার</th><th>স্ট্যাটাস</th><th>পরবর্তী তারিখ</th><th>খরচ (₹)</th></tr></thead><tbody>';
+      if (p.healthRows.length === 0) {
+        html += '<tr><td colspan="7" style="text-align:center; color:#777;">নির্বাচিত সময়ে কোনো চিকিৎসার রেকর্ড নেই।</td></tr>';
+      } else {
+        p.healthRows.forEach(function(h) {
+          var det = [h.medicine, h.desc].filter(Boolean).join(' — ') || '-';
+          html += '<tr><td>' + formatDateBR(h.date) + '</td><td><strong>' + (h.disease || h.type || '-') + '</strong></td><td>' + det + '</td><td>' + (h.vet || '-') + '</td><td>' + (h.status || '-') + '</td><td>' + formatDateBR(h.nextDate) + '</td><td style="color:#c62828; font-weight:bold;">₹ ' + (Number(h.cost) || 0) + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 4. Vaccination History
+      html += '<div style="margin-top:14px;"><strong style="color:#2e7d32;">💉 ভ্যাকসিনেশন ইতিহাস (' + p.vacRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalVacCost).toLocaleString() + '):</strong>' +
+        '<div class="table-container" style="max-height:180px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#e8f5e9;"><th>তারিখ</th><th>ভ্যাকসিনের নাম</th><th>ডোজ / রুট</th><th>পরবর্তী তারিখ</th><th>খরচ (₹)</th></tr></thead><tbody>';
+      if (p.vacRows.length === 0) {
+        html += '<tr><td colspan="5" style="text-align:center; color:#777;">নির্বাচিত সময়ে কোনো ভ্যাকসিনের রেকর্ড নেই।</td></tr>';
+      } else {
+        p.vacRows.forEach(function(v) {
+          html += '<tr><td>' + formatDateBR(v.date) + '</td><td><strong>' + (v.name || '-') + '</strong></td><td>' + (v.dose || '-') + ' ml' + (v.route ? ' (' + v.route + ')' : '') + '</td><td>' + formatDateBR(v.nextDate) + '</td><td style="color:#c62828; font-weight:bold;">₹ ' + (Number(v.cost) || 0) + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 5. Deworming History
+      html += '<div style="margin-top:14px;"><strong style="color:#6a1b9a;">💊 কৃমিনাশক ইতিহাস (' + p.dewormRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalDewormCost).toLocaleString() + '):</strong>' +
+        '<div class="table-container" style="max-height:180px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#f3e5f5;"><th>তারিখ</th><th>ওষুধের নাম</th><th>ধরন / ডোজ</th><th>ওজন</th><th>পরবর্তী তারিখ</th><th>খরচ (₹)</th></tr></thead><tbody>';
+      if (p.dewormRows.length === 0) {
+        html += '<tr><td colspan="6" style="text-align:center; color:#777;">নির্বাচিত সময়ে কোনো কৃমিনাশকের রেকর্ড নেই।</td></tr>';
+      } else {
+        p.dewormRows.forEach(function(d) {
+          html += '<tr><td>' + formatDateBR(d.date) + '</td><td><strong>' + (d.medName || '-') + '</strong></td><td>' + (d.formType || '-') + (d.dose ? ' (' + d.dose + ')' : '') + '</td><td>' + (d.weight || '-') + ' kg</td><td>' + formatDateBR(d.nextDate) + '</td><td style="color:#c62828; font-weight:bold;">₹ ' + (Number(d.cost) || 0) + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 6. Breeding & Calving History
+      html += '<div style="margin-top:14px;"><strong style="color:#00695c;">🧬 ব্রিডিং ও প্রসব ইতিহাস (' + p.breedingRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalAiCost).toLocaleString() + '):</strong>' +
+        '<div class="table-container" style="max-height:180px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#e0f2f1;"><th>AI তারিখ</th><th>সিমেন / কোম্পানি</th><th>স্ট্যাটাস</th><th>সম্ভাব্য প্রসব</th><th>আসল প্রসব</th><th>AI খরচ (₹)</th></tr></thead><tbody>';
+      if (p.breedingRows.length === 0) {
+        html += '<tr><td colspan="6" style="text-align:center; color:#777;">নির্বাচিত সময়ে কোনো ব্রিডিং রেকর্ড নেই।</td></tr>';
+      } else {
+        p.breedingRows.forEach(function(b) {
+          html += '<tr><td>' + formatDateBR(b.aiDate) + '</td><td>' + (b.semenId || '-') + (b.company ? ' (' + b.company + ')' : '') + '</td><td><strong>' + (b.status || '-') + '</strong></td><td>' + formatDateBR(b.expCalvingDate) + '</td><td>' + formatDateBR(b.actCalvingDate) + '</td><td style="color:#c62828; font-weight:bold;">₹ ' + (Number(b.aiCost) || 0) + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 7. Offspring / Calf Genealogy List
+      html += '<div style="margin-top:14px;"><strong style="color:#4e342e;">🍼 বাছুর / বংশতালিকা (Offspring List — ' + p.offspringRows.length + ' টি):</strong>' +
+        '<div class="table-container" style="max-height:180px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#efebe9;"><th>বাছুরের Tag</th><th>সম্পর্ক</th><th>জাত</th><th>জেনারেশন</th><th>জন্ম তারিখ</th><th>স্ট্যাটাস</th><th>ওজন</th><th>ল্যাকটেশন</th></tr></thead><tbody>';
+      if (p.offspringRows.length === 0) {
+        html += '<tr><td colspan="8" style="text-align:center; color:#777;">এই গরুর Tag (Dam/Sire) যুক্ত কোনো বাছুরের রেকর্ড পাওয়া যায়নি।</td></tr>';
+      } else {
+        p.offspringRows.forEach(function(of) {
+          html += '<tr><td><a href="javascript:void(0)" onclick="openCattleFeedModal(\'' + of.tag + '\')" style="color:var(--primary); font-weight:bold; text-decoration:underline;">' + of.tag + '</a></td><td>' + of.relation + '</td><td>' + of.breed + '</td><td>' + of.generation + '</td><td>' + formatDateBR(of.dob) + '</td><td>' + of.status + '</td><td>' + of.weight + ' kg</td><td>' + of.lactation + '</td></tr>';
+        });
+      }
+      html += '</tbody></table></div></div>';
+
+      // 8. Insurance / Loan (if any)
+      if (p.insRows.length > 0) {
+        html += '<div style="margin-top:14px;"><strong style="color:#1565c0;">🛡️ বীমা ও লোন (' + p.insRows.length + ' টি রেকর্ড • মোট ₹ ' + Math.round(p.totalInsCost).toLocaleString() + '):</strong>' +
+          '<div class="table-container" style="max-height:160px; overflow-y:auto; margin-top:6px;"><table><thead><tr style="background:#e3f2fd;"><th>ধরন</th><th>পলিসি/লোন নং</th><th>প্রতিষ্ঠান</th><th>মেয়াদ/কিস্তি</th><th>স্ট্যাটাস</th><th>টাকা (₹)</th></tr></thead><tbody>';
+        p.insRows.forEach(function(ins) {
+          html += '<tr><td>' + (ins.type || '-') + '</td><td>' + (ins.policyNo || '-') + '</td><td>' + (ins.provider || '-') + '</td><td>' + formatDateBR(ins.dueDate) + '</td><td>' + (ins.status || '-') + '</td><td style="font-weight:bold;">₹ ' + (Number(ins.amount) || 0) + '</td></tr>';
+        });
+        html += '</tbody></table></div></div>';
+      }
+
+      contentEl.innerHTML = html;
+      renderCowProfileTrendChart(p);
+    };
+
+    window.buildCattleProfileCardHtml = function(p) {
+      var c = p.cowInfo || {};
+      var buildTbl = function(title, headers, rowList) {
+        var t = '<h3 style="color:#1b5e20; margin:14px 0 6px 0; font-size:13.5px;">' + title + '</h3><table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; width:100%; font-size:11px;"><thead><tr style="background:#e8f5e9;">' +
+          headers.map(function(h){ return '<th style="text-align:left;">' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
+        if (!rowList.length) {
+          t += '<tr><td colspan="' + headers.length + '" style="text-align:center; color:#666;">কোনো রেকর্ড নেই</td></tr>';
+        } else {
+          rowList.forEach(function(r) {
+            t += '<tr>' + r.map(function(cell){ return '<td>' + cell + '</td>'; }).join('') + '</tr>';
+          });
+        }
+        t += '</tbody></table>';
+        return t;
+      };
+
+      return '<div style="font-family:Segoe UI,sans-serif; color:#222; padding:8px;">' +
+        '<div style="border-bottom:2px solid #1b5e20; padding-bottom:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">' +
+          '<div><h2 style="color:#1b5e20; margin:0; font-size:18px;">Nanda Dairy & Agro</h2><div style="font-size:12px; color:#555;">Cattle Profile / Vet & Buyer Health Card</div></div>' +
+          '<div style="text-align:right; font-size:11.5px;"><strong>Tag ID:</strong> ' + p.tag + '<br><strong>সময়কাল:</strong> ' + p.periodLabel + '</div>' +
+        '</div>' +
+        '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; width:100%; margin-bottom:10px; background:#f9fdfa; font-size:11.5px;">' +
+          '<tr><td><strong>জাত:</strong> ' + (c.breed || '-') + '</td><td><strong>ল্যাকটেশন:</strong> ' + (c.lactation || 0) + '</td><td><strong>স্ট্যাটাস:</strong> ' + (c.status || '-') + '</td><td><strong>ওজন:</strong> ' + (c.weight || 0) + ' kg</td></tr>' +
+          '<tr><td><strong>জন্ম তারিখ:</strong> ' + formatDateBR(c.dob) + '</td><td><strong>জেনারেশন:</strong> ' + (c.generation || '-') + '</td><td><strong>বাবা/সিমেন:</strong> ' + (c.sire || '-') + '</td><td><strong>মা:</strong> ' + (c.dam || '-') + '</td></tr>' +
+        '</table>' +
+        '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; width:100%; margin-bottom:10px; font-size:11.5px;">' +
+          '<tr style="background:#e8f5e9;"><th>মোট দুধ</th><th>আনুমানিক দুধ আয়</th><th>মোট খাবার খরচ</th><th>চিকিৎসা/টিকা/কৃমি/AI</th><th>সর্বমোট খরচ</th><th>প্রতি লিটার খরচ</th><th>আনুমানিক নিট লাভ</th></tr>' +
+          '<tr style="text-align:center; font-weight:bold;"><td>' + p.totalMilkL.toFixed(1) + ' L (' + p.milkDays + ' দিন)</td><td>₹ ' + Math.round(p.estMilkIncome).toLocaleString() + '</td><td>₹ ' + Math.round(p.totalFeedCost).toLocaleString() + '</td><td>₹ ' + Math.round(p.totalMedAiCost).toLocaleString() + '</td><td>₹ ' + Math.round(p.totalAllExpense).toLocaleString() + '</td><td>' + (p.totalMilkL > 0 ? ('₹ ' + p.costPerLiter.toFixed(2) + '/L') : '-') + '</td><td>₹ ' + Math.round(p.netCowProfit).toLocaleString() + '</td></tr>' +
+        '</table>' +
+        '<div style="background:#f5f5f5; border:1px solid #ddd; border-radius:6px; padding:7px 10px; margin-bottom:10px; font-size:11.5px;"><strong>দুধের ট্রেন্ড:</strong> ' + p.trendSummary.plainText + '</div>' +
+        buildTbl('🥛 দুধ উৎপাদন ইতিহাস', ['তারিখ', 'সেশন', 'পরিমাণ (L)', 'Fat %', 'SNF %', 'CLR'], p.milkRows.map(function(m){ return [formatDateBR(m.date), m.session || '-', (Number(m.liters)||0).toFixed(1) + ' L', m.fat || '-', m.snf || '-', m.clr || '-']; })) +
+        buildTbl('🌾 খাদ্য ও রেশন ইতিহাস', ['তারিখ', 'ফিড (kg)', 'রেট (₹)', 'ঘাস (কাঁচা/শুকনো)', 'সাপ্লিমেন্ট (₹)', 'মোট খরচ (₹)'], p.feedRows.map(function(r){ return [formatDateBR(r.date), (r.pellet||0)+' kg', '₹ '+(r.avgCostPerKg||0), (r.greenFodder||0)+'/'+(r.dryFodder||0)+' kg', '₹ '+(r.suppCost||0), '₹ '+(r.totalCost||0)]; })) +
+        buildTbl('🩺 চিকিৎসা ও স্বাস্থ্য ইতিহাস', ['তারিখ', 'রোগ/ধরন', 'ওষুধ ও বিবরণ', 'ডাক্তার', 'স্ট্যাটাস', 'পরবর্তী তারিখ', 'খরচ (₹)'], p.healthRows.map(function(h){ return [formatDateBR(h.date), h.disease || h.type || '-', [h.medicine, h.desc].filter(Boolean).join(' — ') || '-', h.vet || '-', h.status || '-', formatDateBR(h.nextDate), '₹ '+(Number(h.cost)||0)]; })) +
+        buildTbl('💉 ভ্যাকসিনেশন ইতিহাস', ['তারিখ', 'ভ্যাকসিন', 'ডোজ/রুট', 'পরবর্তী তারিখ', 'খরচ (₹)'], p.vacRows.map(function(v){ return [formatDateBR(v.date), v.name || '-', (v.dose||'-')+' ml'+(v.route?' ('+v.route+')':''), formatDateBR(v.nextDate), '₹ '+(Number(v.cost)||0)]; })) +
+        buildTbl('💊 কৃমিনাশক ইতিহাস', ['তারিখ', 'ওষুধ', 'ধরন/ডোজ', 'ওজন', 'পরবর্তী তারিখ', 'খরচ (₹)'], p.dewormRows.map(function(d){ return [formatDateBR(d.date), d.medName || '-', (d.formType||'-')+(d.dose?' ('+d.dose+')':''), (d.weight||'-')+' kg', formatDateBR(d.nextDate), '₹ '+(Number(d.cost)||0)]; })) +
+        buildTbl('🧬 ব্রিডিং ও প্রসব ইতিহাস', ['AI তারিখ', 'সিমেন/কোম্পানি', 'স্ট্যাটাস', 'সম্ভাব্য প্রসব', 'আসল প্রসব', 'AI খরচ (₹)'], p.breedingRows.map(function(b){ return [formatDateBR(b.aiDate), (b.semenId||'-')+(b.company?' ('+b.company+')':''), b.status || '-', formatDateBR(b.expCalvingDate), formatDateBR(b.actCalvingDate), '₹ '+(Number(b.aiCost)||0)]; })) +
+        buildTbl('🍼 বাছুর / বংশতালিকা (Offspring)', ['বাছুরের Tag', 'সম্পর্ক', 'জাত', 'জেনারেশন', 'জন্ম তারিখ', 'স্ট্যাটাস', 'ওজন'], p.offspringRows.map(function(of){ return [of.tag, of.relation, of.breed, of.generation, formatDateBR(of.dob), of.status, of.weight + ' kg']; })) +
+        (p.insRows.length ? buildTbl('🛡️ বীমা ও লোন', ['ধরন', 'পলিসি/লোন নং', 'প্রতিষ্ঠান', 'মেয়াদ/কিস্তি', 'স্ট্যাটাস', 'টাকা (₹)'], p.insRows.map(function(ins){ return [ins.type||'-', ins.policyNo||'-', ins.provider||'-', formatDateBR(ins.dueDate), ins.status||'-', '₹ '+(Number(ins.amount)||0)]; })) : '') +
+      '</div>';
+    };
+
+    window.printCattleProfileCard = function() {
+      if (!window.currentCowProfTag) return;
+      var p = getCattleProfileData(window.currentCowProfTag);
+      var cardHtml = buildCattleProfileCardHtml(p);
+      var w = window.open('', '_blank', 'width=900,height=700');
+      if (w) {
+        w.document.write('<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><title>Cow Profile - ' + p.tag + '</title><style>@page{margin:12mm;} body{margin:0; font-family:Segoe UI,sans-serif;} table{page-break-inside:auto;} tr{page-break-inside:avoid;}</style></head><body>' + cardHtml + '<script>window.onload=function(){setTimeout(function(){window.print();}, 250);};<\/script></body></html>');
+        w.document.close();
+      } else {
+        showAppToast('পপ-আপ ব্লক করা আছে! অনুগ্রহ করে পপ-আপ অনুমতি দিন।');
+      }
+    };
+
+    window.downloadCattleProfilePDF = function() {
+      if (!window.currentCowProfTag) return;
+      var p = getCattleProfileData(window.currentCowProfTag);
+      var safeTag = String(p.tag || 'Cow').replace(/[^a-zA-Z0-9_-]/g, '_');
+      var fileName = 'Cow_Profile_' + safeTag + '.pdf';
+      var cardHtml = buildCattleProfileCardHtml(p);
+
+      if (typeof window.html2pdf === 'function') {
+        var holder = document.createElement('div');
+        holder.style.width = '780px';
+        holder.style.background = '#ffffff';
+        holder.innerHTML = cardHtml;
+        showAppToast('PDF তৈরি হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন...');
+        window.html2pdf().set({
+          margin: [8, 8, 8, 8],
+          filename: fileName,
+          image: { type: 'jpeg', quality: 0.95 },
+          html2canvas: { scale: 2, useCORS: true },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        }).from(holder).save().then(function() {
+          showAppToast('গরুর প্রোফাইল PDF ডাউনলোড সম্পন্ন!');
+        }).catch(function() {
+          printCattleProfileCard();
+        });
+      } else {
+        showAppToast('প্রিন্ট উইন্ডো থেকে "Save as PDF" সিলেক্ট করে সেভ করুন।');
+        printCattleProfileCard();
+      }
+    };
+
+    window.shareCattleProfileWhatsApp = function() {
+      if (!window.currentCowProfTag) return;
+      var p = getCattleProfileData(window.currentCowProfTag);
+      var c = p.cowInfo || {};
+      var latestVac = p.vacRows.length ? (p.vacRows[0].name + ' (' + formatDateBR(p.vacRows[0].date) + ')') : 'নেই';
+      var latestHlth = p.healthRows.length ? ((p.healthRows[0].disease || p.healthRows[0].type) + ' - ' + formatDateBR(p.healthRows[0].date)) : 'সুস্থ / কোনো রেকর্ড নেই';
+      var latestBr = p.breedingRows.length ? (p.breedingRows[0].status + ' (AI: ' + formatDateBR(p.breedingRows[0].aiDate) + ')') : 'নেই';
+
+      var msg =
+        '🐄 *Nanda Dairy & Agro - গরুর প্রোফাইল কার্ড*\n' +
+        '━━━━━━━━━━━━━━━━━━\n' +
+        '🏷️ *Tag ID:* ' + p.tag + '\n' +
+        '📅 *সময়কাল:* ' + p.periodLabel + '\n' +
+        '🧬 *জাত:* ' + (c.breed || '-') + ' | *ল্যাকটেশন:* ' + (c.lactation || 0) + ' | *স্ট্যাটাস:* ' + (c.status || '-') + '\n' +
+        '⚖️ *ওজন:* ' + (c.weight || 0) + ' kg | *DOB:* ' + formatDateBR(c.dob) + '\n' +
+        '━━━━━━━━━━━━━━━━━━\n' +
+        '🥛 *মোট দুধ:* ' + p.totalMilkL.toFixed(1) + ' L (গড় ' + p.avgMilkPerDay.toFixed(1) + ' L/দিন)\n' +
+        '📈 *ট্রেন্ড:* ' + p.trendSummary.plainText + '\n' +
+        '🌾 *খাবার খরচ:* ₹ ' + Math.round(p.totalFeedCost).toLocaleString() + ' (' + p.totalFeedKg.toFixed(1) + ' kg)\n' +
+        '🩺 *চিকিৎসা/টিকা/কৃমি/AI:* ₹ ' + Math.round(p.totalMedAiCost).toLocaleString() + '\n' +
+        '💸 *সর্বমোট খরচ:* ₹ ' + Math.round(p.totalAllExpense).toLocaleString() + '\n' +
+        '🧮 *প্রতি লিটার দুধের খরচ:* ' + (p.totalMilkL > 0 ? ('₹ ' + p.costPerLiter.toFixed(2) + '/L') : '-') + '\n' +
+        '📊 *আনুমানিক নিট লাভ:* ₹ ' + Math.round(p.netCowProfit).toLocaleString() + '\n' +
+        '━━━━━━━━━━━━━━━━━━\n' +
+        '💉 *সর্বশেষ ভ্যাকসিন:* ' + latestVac + '\n' +
+        '🩺 *সর্বশেষ চিকিৎসা:* ' + latestHlth + '\n' +
+        '🧬 *ব্রিডিং স্ট্যাটাস:* ' + latestBr + '\n' +
+        '🍼 *বাছুর সংখ্যা:* ' + p.offspringRows.length + ' টি';
+
+      var url = 'https://wa.me/?text=' + encodeURIComponent(msg);
+      window.open(url, '_blank');
+    };
+
+    window.exportCattleProfile = function(format) {
+      if (!window.currentCowProfTag) return;
+      var p = getCattleProfileData(window.currentCowProfTag);
+      var c = p.cowInfo || {};
+
+      var safeTag = String(p.tag || 'Cow').replace(/[^a-zA-Z0-9_-]/g, '_');
+      var periodSlug = window.currentCowProfDate
+        ? window.currentCowProfDate
+        : (window.currentCowProfFrom || window.currentCowProfTo)
+          ? ((window.currentCowProfFrom || 'start') + '_to_' + (window.currentCowProfTo || 'end'))
+          : (window.currentCowProfYear === 'ALL' && window.currentCowProfMonth === 'ALL')
+            ? 'All_Time'
+            : (window.currentCowProfYear + '_' + window.currentCowProfMonth);
+      var fileName = 'Cow_Profile_' + safeTag + '_' + periodSlug;
+
+      var csvEsc = function(v) {
+        var s = String(v === null || v === undefined ? '' : v);
+        if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+        return s;
+      };
+
+      if (format === 'csv') {
+        var rows = [
+          ['Nanda Dairy & Agro - Cow Full Profile Report'],
+          ['Tag ID', p.tag, 'Period', p.periodLabel],
+          ['Breed', c.breed || '-', 'Breed Type', c.breedType || '-', 'Generation', c.generation || '-'],
+          ['Lactation', c.lactation || 0, 'Status', c.status || '-', 'Weight (kg)', c.weight || 0],
+          ['DOB', formatDateBR(c.dob), 'Sire', c.sire || '-', 'Dam', c.dam || '-'],
+          ['Purchase Price (Rs)', Number(c.purchasePrice) || 0, 'Sale Price (Rs)', Number(c.salePrice) || 0],
+          [],
+          ['=== SUMMARY ==='],
+          ['Total Milk (L)', p.totalMilkL.toFixed(1), 'Milking Days', p.milkDays, 'Avg Milk/Day (L)', p.avgMilkPerDay.toFixed(1)],
+          ['Est. Milk Income (Rs)', Math.round(p.estMilkIncome), 'Feed Cost (Rs)', Math.round(p.totalFeedCost), 'Total Feed (kg)', p.totalFeedKg.toFixed(1)],
+          ['Health Cost (Rs)', Math.round(p.totalHealthCost), 'Vaccination Cost (Rs)', Math.round(p.totalVacCost), 'Deworming Cost (Rs)', Math.round(p.totalDewormCost)],
+          ['Breeding/AI Cost (Rs)', Math.round(p.totalAiCost), 'Insurance/Loan (Rs)', Math.round(p.totalInsCost), 'Total Expense (Rs)', Math.round(p.totalAllExpense)],
+          ['Cost Per Liter (Rs/L)', p.totalMilkL > 0 ? p.costPerLiter.toFixed(2) : '-', 'Feed Cost/L (Rs/L)', p.totalMilkL > 0 ? p.feedCostPerLiter.toFixed(2) : '-', 'Est. Net Profit/Loss (Rs)', Math.round(p.netCowProfit)],
+          ['Milk Trend', p.trendSummary.plainText],
+          [],
+          ['=== MILK PRODUCTION ==='],
+          ['Date', 'Session', 'Liters', 'Fat %', 'SNF %', 'CLR']
+        ];
+        p.milkRows.forEach(function(m) {
+          rows.push([formatDateBR(m.date), m.session || '-', (Number(m.liters) || 0).toFixed(1), m.fat || '-', m.snf || '-', m.clr || '-']);
+        });
+        rows.push([], ['=== FEED & RATION ==='], ['Date', 'Pellet (kg)', 'Rate (Rs)', 'Green Fodder (kg)', 'Dry Fodder (kg)', 'Supplement (Rs)', 'Total Cost (Rs)']);
+        p.feedRows.forEach(function(r) {
+          rows.push([formatDateBR(r.date), r.pellet || 0, r.avgCostPerKg || 0, r.greenFodder || 0, r.dryFodder || 0, r.suppCost || 0, r.totalCost || 0]);
+        });
+        rows.push([], ['=== HEALTH & TREATMENT ==='], ['Date', 'Disease / Type', 'Medicine', 'Notes', 'Vet', 'Status', 'Next Date', 'Cost (Rs)']);
+        p.healthRows.forEach(function(h) {
+          rows.push([formatDateBR(h.date), h.disease || h.type || '-', h.medicine || '-', h.desc || '-', h.vet || '-', h.status || '-', formatDateBR(h.nextDate), Number(h.cost) || 0]);
+        });
+        rows.push([], ['=== VACCINATION ==='], ['Date', 'Vaccine Name', 'Dose (ml)', 'Route', 'Next Date', 'Cost (Rs)']);
+        p.vacRows.forEach(function(v) {
+          rows.push([formatDateBR(v.date), v.name || '-', v.dose || '-', v.route || '-', formatDateBR(v.nextDate), Number(v.cost) || 0]);
+        });
+        rows.push([], ['=== DEWORMING ==='], ['Date', 'Medicine', 'Form', 'Dose', 'Weight (kg)', 'Next Date', 'Cost (Rs)']);
+        p.dewormRows.forEach(function(d) {
+          rows.push([formatDateBR(d.date), d.medName || '-', d.formType || '-', d.dose || '-', d.weight || '-', formatDateBR(d.nextDate), Number(d.cost) || 0]);
+        });
+        rows.push([], ['=== BREEDING & CALVING ==='], ['AI Date', 'Semen ID', 'Company', 'Status', 'Expected Calving', 'Actual Calving', 'AI Cost (Rs)']);
+        p.breedingRows.forEach(function(b) {
+          rows.push([formatDateBR(b.aiDate), b.semenId || '-', b.company || '-', b.status || '-', formatDateBR(b.expCalvingDate), formatDateBR(b.actCalvingDate), Number(b.aiCost) || 0]);
+        });
+        rows.push([], ['=== OFFSPRING / CALVES ==='], ['Calf Tag', 'Relation', 'Breed', 'Generation', 'DOB', 'Status', 'Weight (kg)', 'Lactation']);
+        p.offspringRows.forEach(function(of) {
+          rows.push([of.tag, of.relation, of.breed, of.generation, formatDateBR(of.dob), of.status, of.weight, of.lactation]);
+        });
+        if (p.insRows.length > 0) {
+          rows.push([], ['=== INSURANCE & LOAN ==='], ['Type', 'Policy/Loan No', 'Provider', 'Due Date', 'Status', 'Amount (Rs)']);
+          p.insRows.forEach(function(ins) {
+            rows.push([ins.type || '-', ins.policyNo || '-', ins.provider || '-', formatDateBR(ins.dueDate), ins.status || '-', Number(ins.amount) || 0]);
+          });
+        }
+        var csvContent = '\uFEFF' + rows.map(function(r) { return r.map(csvEsc).join(','); }).join('\r\n');
+        var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      } else if (format === 'txt') {
+        var lines = [
+          '====================================================',
+          'NANDA DAIRY & AGRO - COW FULL PROFILE REPORT',
+          '====================================================',
+          'Tag ID          : ' + p.tag,
+          'Period          : ' + p.periodLabel,
+          'Breed           : ' + (c.breed || '-') + (c.breedType ? ' (' + c.breedType + ')' : ''),
+          'Lactation       : ' + (c.lactation || 0) + ' | Status: ' + (c.status || '-') + ' | Weight: ' + (c.weight || 0) + ' kg',
+          'DOB             : ' + formatDateBR(c.dob) + ' | Sire: ' + (c.sire || '-') + ' | Dam: ' + (c.dam || '-'),
+          '----------------------------------------------------',
+          'SUMMARY:',
+          '  Total Milk Produced : ' + p.totalMilkL.toFixed(1) + ' L (' + p.milkDays + ' days, Avg ' + p.avgMilkPerDay.toFixed(1) + ' L/day)',
+          '  Milk Trend          : ' + p.trendSummary.plainText,
+          '  Est. Milk Income    : Rs ' + Math.round(p.estMilkIncome).toLocaleString(),
+          '  Feed & Ration Cost  : Rs ' + Math.round(p.totalFeedCost).toLocaleString() + ' (' + p.totalFeedKg.toFixed(1) + ' kg)',
+          '  Health Treatment    : Rs ' + Math.round(p.totalHealthCost).toLocaleString(),
+          '  Vaccination Cost    : Rs ' + Math.round(p.totalVacCost).toLocaleString(),
+          '  Deworming Cost      : Rs ' + Math.round(p.totalDewormCost).toLocaleString(),
+          '  Breeding / AI Cost  : Rs ' + Math.round(p.totalAiCost).toLocaleString(),
+          '  Insurance / Loan    : Rs ' + Math.round(p.totalInsCost).toLocaleString(),
+          '  TOTAL EXPENSE       : Rs ' + Math.round(p.totalAllExpense).toLocaleString(),
+          '  COST PER LITER      : ' + (p.totalMilkL > 0 ? ('Rs ' + p.costPerLiter.toFixed(2) + ' / L') : '-'),
+          '  EST. NET PROFIT     : Rs ' + Math.round(p.netCowProfit).toLocaleString(),
+          '----------------------------------------------------',
+          '\n[1] MILK PRODUCTION (' + p.milkRows.length + ' records):'
+        ];
+        if (!p.milkRows.length) lines.push('  No records.');
+        p.milkRows.forEach(function(m) {
+          lines.push('  ' + formatDateBR(m.date) + ' | ' + (m.session || '-') + ' | ' + (Number(m.liters) || 0).toFixed(1) + ' L | Fat: ' + (m.fat || '-') + ' | SNF: ' + (m.snf || '-'));
+        });
+        lines.push('\n[2] FEED & RATION (' + p.feedRows.length + ' records):');
+        if (!p.feedRows.length) lines.push('  No records.');
+        p.feedRows.forEach(function(r) {
+          lines.push('  ' + formatDateBR(r.date) + ' | Pellet: ' + (r.pellet || 0) + ' kg @ Rs ' + (r.avgCostPerKg || 0) + ' | Supp: Rs ' + (r.suppCost || 0) + ' | Total: Rs ' + (r.totalCost || 0));
+        });
+        lines.push('\n[3] HEALTH & TREATMENT (' + p.healthRows.length + ' records):');
+        if (!p.healthRows.length) lines.push('  No records.');
+        p.healthRows.forEach(function(h) {
+          lines.push('  ' + formatDateBR(h.date) + ' | ' + (h.disease || h.type || '-') + ' | Med: ' + (h.medicine || '-') + ' | Vet: ' + (h.vet || '-') + ' | Status: ' + (h.status || '-') + ' | Cost: Rs ' + (Number(h.cost) || 0));
+        });
+        lines.push('\n[4] VACCINATION (' + p.vacRows.length + ' records):');
+        if (!p.vacRows.length) lines.push('  No records.');
+        p.vacRows.forEach(function(v) {
+          lines.push('  ' + formatDateBR(v.date) + ' | ' + (v.name || '-') + ' | Dose: ' + (v.dose || '-') + ' ml | Next: ' + formatDateBR(v.nextDate) + ' | Cost: Rs ' + (Number(v.cost) || 0));
+        });
+        lines.push('\n[5] DEWORMING (' + p.dewormRows.length + ' records):');
+        if (!p.dewormRows.length) lines.push('  No records.');
+        p.dewormRows.forEach(function(d) {
+          lines.push('  ' + formatDateBR(d.date) + ' | ' + (d.medName || '-') + ' (' + (d.formType || '-') + ') | Next: ' + formatDateBR(d.nextDate) + ' | Cost: Rs ' + (Number(d.cost) || 0));
+        });
+        lines.push('\n[6] BREEDING & CALVING (' + p.breedingRows.length + ' records):');
+        if (!p.breedingRows.length) lines.push('  No records.');
+        p.breedingRows.forEach(function(b) {
+          lines.push('  AI: ' + formatDateBR(b.aiDate) + ' | Semen: ' + (b.semenId || '-') + ' | Status: ' + (b.status || '-') + ' | Exp Calving: ' + formatDateBR(b.expCalvingDate) + ' | Act: ' + formatDateBR(b.actCalvingDate) + ' | Cost: Rs ' + (Number(b.aiCost) || 0));
+        });
+        lines.push('\n[7] OFFSPRING / CALVES (' + p.offspringRows.length + ' records):');
+        if (!p.offspringRows.length) lines.push('  No records.');
+        p.offspringRows.forEach(function(of) {
+          lines.push('  Tag: ' + of.tag + ' | ' + of.relation + ' | Breed: ' + of.breed + ' | DOB: ' + formatDateBR(of.dob) + ' | Status: ' + of.status);
+        });
+        if (p.insRows.length) {
+          lines.push('\n[8] INSURANCE & LOAN (' + p.insRows.length + ' records):');
+          p.insRows.forEach(function(ins) {
+            lines.push('  ' + (ins.type || '-') + ' | No: ' + (ins.policyNo || '-') + ' | Due: ' + formatDateBR(ins.dueDate) + ' | Status: ' + (ins.status || '-') + ' | Rs ' + (Number(ins.amount) || 0));
+          });
+        }
+        var txtBlob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(txtBlob); a.download = fileName + '.txt'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      } else if (format === 'doc') {
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Cow Profile - " + p.tag + "</title></head><body>" +
+          buildCattleProfileCardHtml(p) +
+          "</body></html>";
+        var docBlob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(docBlob); a.download = fileName + '.doc'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      }
+      showAppToast('গরুর প্রোফাইল (' + format.toUpperCase() + ') ডাউনলোড শুরু হয়েছে!');
+    };
+
+    window.openCattleFeedModal = function(tag) {
       var titleEl = getEl('modalCattleTitle');
       var contentEl = getEl('modalCattleContent');
       if (!titleEl || !contentEl) return;
 
-      titleEl.innerText = 'গরুর খাদ্য ও পুষ্টি প্রোফাইল (Tag: ' + tag + ')';
+      window.currentCowProfTag = tag;
+      window.currentCowProfYear = 'ALL';
+      window.currentCowProfMonth = 'ALL';
+      window.currentCowProfDate = '';
+      window.currentCowProfFrom = '';
+      window.currentCowProfTo = '';
+      window.currentCowProfChartMode = 'auto';
 
-      var tagUp = tag.toUpperCase();
-      var totalMilkL = 0;
-      for (var mk in farmStore.milk) {
-        var mObj = farmStore.milk[mk];
-        if (mObj && (mObj.cow || '').trim().toUpperCase() === tagUp) {
-          totalMilkL += Number(mObj.liters) || 0;
-        }
+      titleEl.innerText = '🐄 গরুর সম্পূর্ণ প্রোফাইল ও রিপোর্ট (Tag: ' + tag + ')';
+
+      // Populate year dropdown with ALL + recent & record years
+      var yearSel = getEl('cowProfYear');
+      if (yearSel) {
+        var curY = new Date().getFullYear();
+        var yearSet = {};
+        for (var y = curY; y >= curY - 4; y--) yearSet[String(y)] = true;
+        var tagUp = (tag || '').trim().toUpperCase();
+        var addY = function(dt) { var iso = cowProfNormalizeDateISO(dt); if (iso) yearSet[iso.slice(0, 4)] = true; };
+        for (var mk in farmStore.milk) { var m = farmStore.milk[mk]; if (m && (m.cow||'').trim().toUpperCase() === tagUp) addY(m.date); }
+        for (var fk in farmStore.feedRations) { var f = farmStore.feedRations[fk]; if (f && (f.cowTag||'').trim().toUpperCase() === tagUp) addY(f.date); }
+        for (var hk in farmStore.health) { var h = farmStore.health[hk]; if (h && (h.cowTag||'').trim().toUpperCase() === tagUp) addY(h.date); }
+        for (var vk in farmStore.vaccine) { var v = farmStore.vaccine[vk]; if (v && (v.tag||'').trim().toUpperCase() === tagUp) addY(v.date); }
+        for (var dk in farmStore.deworm) { var d = farmStore.deworm[dk]; if (d && (d.tag||'').trim().toUpperCase() === tagUp) addY(d.date); }
+        for (var bk in farmStore.breeding) { var b = farmStore.breeding[bk]; if (b && (b.tag||'').trim().toUpperCase() === tagUp) addY(b.aiDate); }
+
+        var yearsSorted = Object.keys(yearSet).sort(function(a, b) { return Number(b) - Number(a); });
+        yearSel.innerHTML = '<option value="ALL">সব বছর (সম্পূর্ণ)</option>' +
+          yearsSorted.map(function(yr) { return '<option value="' + yr + '">' + yr + '</option>'; }).join('');
+        yearSel.value = 'ALL';
       }
-      var estMilkIncome = totalMilkL * 50;
+      if (getEl('cowProfDate')) getEl('cowProfDate').value = '';
+      if (getEl('cowProfFrom')) getEl('cowProfFrom').value = '';
+      if (getEl('cowProfTo')) getEl('cowProfTo').value = '';
 
-      var totalFeedCost = 0;
-      for (var fk in farmStore.feedRations) {
-        var fObj = farmStore.feedRations[fk];
-        if (fObj && (fObj.cowTag || '').trim().toUpperCase() === tagUp) {
-          totalFeedCost += Number(fObj.totalCost) || 0;
-        }
-      }
-
-      var totalMedCost = 0;
-      for (var vk in farmStore.vaccine) {
-        var vObj = farmStore.vaccine[vk];
-        if (vObj && (vObj.tag || '').trim().toUpperCase() === tagUp) totalMedCost += Number(vObj.cost) || 0;
-      }
-      for (var dk in farmStore.deworm) {
-        var dObj = farmStore.deworm[dk];
-        if (dObj && (dObj.tag || '').trim().toUpperCase() === tagUp) totalMedCost += Number(dObj.cost) || 0;
-      }
-      for (var bk in farmStore.breeding) {
-        var bObj = farmStore.breeding[bk];
-        if (bObj && (bObj.tag || '').trim().toUpperCase() === tagUp) totalMedCost += Number(bObj.aiCost) || 0;
-      }
-      var netCowProfit = estMilkIncome - (totalFeedCost + totalMedCost);
-
-      var profileHtml = '<div style="background:#e8f5e9; padding:12px; border-radius:8px; margin-bottom:12px;">' +
-        '<strong>জাত (Breed):</strong> ' + (cowInfo ? (cowInfo.breed || '-') : '-') + ' | ' +
-        '<strong>জেনারেশন:</strong> ' + (cowInfo ? (cowInfo.generation || '-') : '-') + ' | ' +
-        '<strong>স্ট্যাটাস:</strong> ' + (cowInfo ? (cowInfo.status || '-') : '-') + '<br>' +
-        '<strong>ওজন:</strong> ' + (cowInfo ? (cowInfo.weight || 0) : 0) + ' kg | ' +
-        '<strong>বিয়ান:</strong> ' + (cowInfo ? (cowInfo.lactation || 0) : 0) + ' | ' +
-        '<strong>বাবা/সিমেন:</strong> ' + (cowInfo ? (cowInfo.sire || '-') : '-') + ' | ' +
-        '<strong>মা:</strong> ' + (cowInfo ? (cowInfo.dam || '-') : '-') +
-        ((cowInfo && (Number(cowInfo.purchasePrice) > 0 || Number(cowInfo.salePrice) > 0)) ? ('<br><strong>কেনার দাম:</strong> ₹ ' + (Number(cowInfo.purchasePrice) || 0).toLocaleString() + (Number(cowInfo.salePrice) > 0 ? ' | <strong>বিক্রি দাম:</strong> ₹ ' + Number(cowInfo.salePrice).toLocaleString() : '')) : '') +
-      '</div>' +
-      '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:14px; text-align:center;">' +
-        '<div style="background:#e3f2fd; padding:8px; border-radius:8px;"><small style="color:#555;">মোট দুধ (' + totalMilkL.toFixed(1) + ' L)</small><br><strong style="color:#0288d1;">₹ ' + Math.round(estMilkIncome).toLocaleString() + '</strong></div>' +
-        '<div style="background:#fff3e0; padding:8px; border-radius:8px;"><small style="color:#555;">খাবার খরচ</small><br><strong style="color:#e65100;">₹ ' + Math.round(totalFeedCost).toLocaleString() + '</strong></div>' +
-        '<div style="background:#fce4ec; padding:8px; border-radius:8px;"><small style="color:#555;">চিকিৎসা ও AI</small><br><strong style="color:#c2185b;">₹ ' + Math.round(totalMedCost).toLocaleString() + '</strong></div>' +
-        '<div style="background:' + (netCowProfit >= 0 ? '#e8f5e9' : '#ffebee') + '; padding:8px; border-radius:8px;"><small style="color:#555;">আনুমানিক নিট লাভ</small><br><strong style="color:' + (netCowProfit >= 0 ? '#1b5e20' : '#c62828') + ';">₹ ' + Math.round(netCowProfit).toLocaleString() + '</strong></div>' +
-      '</div>';
-
-      profileHtml += '<strong>সাম্প্রতিক খাদ্য বরাদ্দ ও খরচ (Feeding History):</strong>';
-      profileHtml += '<div class="table-container" style="max-height:220px; overflow-y:auto; margin-top:8px;"><table><thead><tr style="background:#f1f5f2;"><th>তারিখ</th><th>ফিড (কেজি)</th><th>ফিড রেট (₹)</th><th>সাপ্লিমেন্ট/ভিটামিন (₹)</th><th>মোট খরচ (₹)</th></tr></thead><tbody>';
-
-      var hasRation = false;
-      for (var rk in farmStore.feedRations) {
-        var r = farmStore.feedRations[rk];
-        if (r && (r.cowTag || '').trim().toUpperCase() === tag.toUpperCase()) {
-          hasRation = true;
-          profileHtml += '<tr>' +
-            '<td>' + formatDateBR(r.date) + '</td>' +
-            '<td>' + (r.pellet || 0) + ' kg</td>' +
-            '<td>₹ ' + (r.avgCostPerKg || 0) + '</td>' +
-            '<td>₹ ' + (r.suppCost || 0) + '</td>' +
-            '<td style="color:green; font-weight:bold;">₹ ' + (r.totalCost || 0) + '</td>' +
-          '</tr>';
-        }
-      }
-
-      if (!hasRation) {
-        profileHtml += '<tr><td colspan="5" style="text-align:center; color:#777;">এই গরুর জন্য কোনো রেশন রেকর্ড এন্ট্রি করা হয়নি।</td></tr>';
-      }
-
-      profileHtml += '</tbody></table></div>';
-      contentEl.innerHTML = profileHtml;
+      renderCowProfileMonthTabs();
+      renderCattleProfileBody();
       getEl('cattleFeedModal').style.display = 'flex';
     };
 
     window.closeCattleFeedModal = function() {
+      if (window._cowProfileChartInstance) {
+        try { window._cowProfileChartInstance.destroy(); } catch (e) {}
+        window._cowProfileChartInstance = null;
+      }
       getEl('cattleFeedModal').style.display = 'none';
     };
 
@@ -7533,6 +8526,9 @@
         cost: parseFloat(getEl('semCost') ? getEl('semCost').value : 0) || 0,
         alertLevel: parseFloat(getEl('semAlert') ? getEl('semAlert').value : 0) || 0
       };
+      if (data.count > 0 && (data.alertLevel <= 0 || data.count > data.alertLevel)) {
+        data.alertDismissed = false;
+      }
       if (db) {
         if (eSemKey) {
           db.ref('semen/' + eSemKey).update(data);
@@ -8411,10 +9407,10 @@
 
       var fileName = "Nanda_Dairy_Backup_Report_" + ds.fileTag;
       if (format === 'csv') {
-        var csv = "data:text/csv;charset=utf-8,﻿" + rows.map(function(r){ return r.join(","); }).join("\r\n");
+        var csv = "data:text/csv;charset=utf-8," + rows.map(function(r){ return r.join(","); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(csv); a.download = fileName + ".csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'txt') {
-        var txt = "data:text/plain;charset=utf-8,﻿" + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
+        var txt = "data:text/plain;charset=utf-8," + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
         var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
@@ -8422,7 +9418,7 @@
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:7px; background:#e8f5e9;'>" + cell + "</th>" : "<td style='padding:7px;'>" + cell + "</td>"; }).join("") + "</tr>";
         });
         h += "</table></body></html>";
-        var blob = new Blob(['﻿', h], { type: 'application/msword' });
+        var blob = new Blob(['', h], { type: 'application/msword' });
         var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName + ".doc"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       }
       showAppToast(ds.periodLabel + ' রিপোর্ট (' + format.toUpperCase() + ') ডাউনলোড হয়েছে!');
@@ -8471,7 +9467,7 @@
       }
 
       if (rows.length <= 1) return showAppToast(ds.periodLabel + ' এ এক্সপোর্ট করার মতো কোনো ' + section.toUpperCase() + ' ডাটা নেই!');
-      var csv = "data:text/csv;charset=utf-8,﻿" + rows.map(function(rw){ return rw.join(","); }).join("\r\n");
+      var csv = "data:text/csv;charset=utf-8," + rows.map(function(rw){ return rw.join(","); }).join("\r\n");
       var link = document.createElement("a");
       link.setAttribute("href", encodeURI(csv));
       link.setAttribute("download", "Nanda_Dairy_" + section.toUpperCase() + "_" + ds.fileTag + ".csv");
