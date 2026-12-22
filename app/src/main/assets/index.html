@@ -114,22 +114,133 @@
         catch (e1) {
           try { decoded = decodeURI(raw); } catch (e2) { decoded = raw; }
         }
-        var fullMime = mime.indexOf('charset') === -1 ? (mime + ';charset=utf-8') : mime;
-        return new Blob([decoded], { type: fullMime });
+        return new Blob([decoded], { type: mime });
       }
 
-      function showMobileDownloadBar(blobUrl, blob, fileName) {
+      function buildShareableFile(blob, fileName) {
+        if (!blob || typeof File === 'undefined' || !navigator.share) return null;
+        var ext = (fileName.split('.').pop() || '').toLowerCase();
+        var candidates = [];
+        var baseMime = String(blob.type || '').split(';')[0].trim();
+        if (baseMime) candidates.push({ mime: baseMime, name: fileName });
+        if (ext === 'csv') candidates.push({ mime: 'text/csv', name: fileName }, { mime: 'text/plain', name: fileName });
+        else if (ext === 'txt') candidates.push({ mime: 'text/plain', name: fileName });
+        else if (ext === 'doc') candidates.push({ mime: 'application/msword', name: fileName }, { mime: 'text/html', name: fileName.replace(/\.doc$/i, '.html') }, { mime: 'text/plain', name: fileName.replace(/\.doc$/i, '.txt') });
+        else if (ext === 'json') candidates.push({ mime: 'application/json', name: fileName }, { mime: 'text/plain', name: fileName });
+        else candidates.push({ mime: 'text/plain', name: fileName });
+
+        for (var i = 0; i < candidates.length; i++) {
+          try {
+            var f = new File([blob], candidates[i].name, { type: candidates[i].mime });
+            if (!navigator.canShare || navigator.canShare({ files: [f] })) {
+              return f;
+            }
+          } catch (e) {}
+        }
+        return null;
+      }
+
+      function openMobileFilePreview(blob, fileName) {
+        if (!blob) return;
+        var reader = new FileReader();
+        reader.onload = function() {
+          var text = String(reader.result || '').replace(/^\uFEFF/, '');
+          var isHtmlDoc = /\.doc$|\.html?$/i.test(fileName) && /<html|<table|<body/i.test(text);
+
+          var old = document.getElementById('nandaMobilePreviewModal');
+          if (old && old.parentNode) old.parentNode.removeChild(old);
+
+          var overlay = document.createElement('div');
+          overlay.id = 'nandaMobilePreviewModal';
+          overlay.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,0.72); display:flex; align-items:center; justify-content:center; padding:10px;';
+
+          var box = document.createElement('div');
+          box.style.cssText = 'background:#fff; width:100%; max-width:680px; max-height:90vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; font-family:Segoe UI,sans-serif;';
+
+          var hdr = document.createElement('div');
+          hdr.style.cssText = 'background:#1b5e20; color:#fff; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; gap:8px;';
+          var ttl = document.createElement('div');
+          ttl.style.cssText = 'font-size:13px; font-weight:700; word-break:break-all;';
+          ttl.textContent = '📄 ' + fileName;
+          var cls = document.createElement('button');
+          cls.textContent = '✕';
+          cls.style.cssText = 'background:rgba(255,255,255,0.2); border:none; color:#fff; width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:bold; flex-shrink:0;';
+          cls.onclick = function() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+          hdr.appendChild(ttl);
+          hdr.appendChild(cls);
+
+          var body = document.createElement('div');
+          body.style.cssText = 'padding:12px; overflow:auto; flex:1; font-size:12.5px; color:#222;';
+          if (isHtmlDoc) {
+            body.innerHTML = text;
+          } else {
+            var pre = document.createElement('pre');
+            pre.style.cssText = 'white-space:pre-wrap; word-break:break-word; font-family:monospace; font-size:12px; margin:0;';
+            pre.textContent = text;
+            body.appendChild(pre);
+          }
+
+          var ftr = document.createElement('div');
+          ftr.style.cssText = 'padding:10px 12px; border-top:1px solid #e0e0e0; display:flex; gap:8px; flex-wrap:wrap; background:#f8faf8;';
+
+          var copyBtn = document.createElement('button');
+          copyBtn.textContent = '📋 কপি করুন';
+          copyBtn.style.cssText = 'flex:1; background:#1b5e20; color:#fff; border:none; padding:9px 10px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;';
+          copyBtn.onclick = function() {
+            var plain = isHtmlDoc ? (body.innerText || text) : text;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(plain).then(function() {
+                if (typeof showAppToast === 'function') showAppToast('সম্পূর্ণ তথ্য কপি হয়েছে!');
+              }).catch(function() {});
+            } else {
+              var ta = document.createElement('textarea');
+              ta.value = plain;
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand('copy'); } catch (e) {}
+              document.body.removeChild(ta);
+              if (typeof showAppToast === 'function') showAppToast('সম্পূর্ণ তথ্য কপি হয়েছে!');
+            }
+          };
+
+          var printBtn = document.createElement('button');
+          printBtn.textContent = '🖨️ প্রিন্ট / Save PDF';
+          printBtn.style.cssText = 'flex:1; background:#0288d1; color:#fff; border:none; padding:9px 10px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;';
+          printBtn.onclick = function() {
+            var w = window.open('', '_blank');
+            if (w) {
+              w.document.write(isHtmlDoc ? text : ('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + fileName + '</title></head><body><pre style="font-family:sans-serif; white-space:pre-wrap;">' + text.replace(/</g, '&lt;') + '</pre></body></html>'));
+              w.document.close();
+              setTimeout(function() { w.print(); }, 250);
+            } else {
+              window.print();
+            }
+          };
+
+          ftr.appendChild(copyBtn);
+          ftr.appendChild(printBtn);
+
+          box.appendChild(hdr);
+          box.appendChild(body);
+          box.appendChild(ftr);
+          overlay.appendChild(box);
+          document.body.appendChild(overlay);
+        };
+        reader.readAsText(blob, 'UTF-8');
+      }
+
+      function showMobileDownloadBar(octetBlobUrl, blob, fileName) {
         var existing = document.getElementById('nandaMobileDownloadBar');
         if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
         var bar = document.createElement('div');
         bar.id = 'nandaMobileDownloadBar';
-        bar.style.cssText = 'position:fixed; left:10px; right:10px; bottom:14px; z-index:99999; background:#1b5e20; color:#fff; padding:12px 14px; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.35); display:flex; flex-direction:column; gap:8px; font-family:Segoe UI,sans-serif; max-width:460px; margin:0 auto;';
+        bar.style.cssText = 'position:fixed; left:10px; right:10px; bottom:14px; z-index:99999; background:#1b5e20; color:#fff; padding:12px 14px; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.38); display:flex; flex-direction:column; gap:8px; font-family:Segoe UI,sans-serif; max-width:480px; margin:0 auto;';
 
         var topRow = document.createElement('div');
         topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
         var label = document.createElement('div');
-        label.style.cssText = 'font-size:12.5px; font-weight:600; word-break:break-all;';
+        label.style.cssText = 'font-size:12.5px; font-weight:700; word-break:break-all;';
         label.textContent = '📄 ' + fileName;
         var closeBtn = document.createElement('button');
         closeBtn.textContent = '✕';
@@ -139,29 +250,54 @@
         topRow.appendChild(closeBtn);
 
         var btnRow = document.createElement('div');
-        btnRow.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap;';
+        btnRow.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
 
+        // 1. Direct Download (clean blob: octet-stream without target='_blank' so Android Chrome/PWA allows it)
         var dlLink = document.createElement('a');
-        dlLink.href = blobUrl;
+        dlLink.href = octetBlobUrl;
         dlLink.download = fileName;
+        dlLink.rel = 'noopener';
         dlLink.setAttribute('data-nanda-direct', '1');
-        dlLink.textContent = '📥 ফাইল সেভ / ডাউনলোড';
-        dlLink.style.cssText = 'flex:1; text-align:center; background:#ffffff; color:#1b5e20; text-decoration:none; padding:8px 10px; border-radius:8px; font-size:12.5px; font-weight:700;';
+        dlLink.textContent = '📥 ডাউনলোড';
+        dlLink.style.cssText = 'flex:1; min-width:90px; text-align:center; background:#ffffff; color:#1b5e20; text-decoration:none; padding:8px 8px; border-radius:8px; font-size:12px; font-weight:700;';
         btnRow.appendChild(dlLink);
 
-        if (blob && typeof File !== 'undefined' && navigator.share) {
-          try {
-            var shareFile = new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
-            if (!navigator.canShare || navigator.canShare({ files: [shareFile] })) {
-              var shareBtn = document.createElement('button');
-              shareBtn.textContent = '📤 Share / Save';
-              shareBtn.style.cssText = 'flex:1; background:#ffca28; color:#1b5e20; border:none; padding:8px 10px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;';
-              shareBtn.onclick = function() {
-                navigator.share({ files: [shareFile], title: fileName }).catch(function() {});
+        // 2. Native Android/iOS Share / Save to Files / Drive / WhatsApp (with text fallback if file share rejected)
+        if (navigator.share && blob) {
+          var shareFile = buildShareableFile(blob, fileName);
+          var shareBtn = document.createElement('button');
+          shareBtn.textContent = '📤 Share / Save';
+          shareBtn.style.cssText = 'flex:1; min-width:105px; background:#ffca28; color:#1b5e20; border:none; padding:8px 8px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;';
+          shareBtn.onclick = function() {
+            if (shareFile) {
+              navigator.share({ files: [shareFile], title: fileName }).catch(function(err) {
+                if (err && err.name === 'AbortError') return;
+                var rd = new FileReader();
+                rd.onload = function() {
+                  navigator.share({ title: fileName, text: String(rd.result || '').replace(/^\uFEFF/, '').slice(0, 15000) }).catch(function() {});
+                };
+                rd.readAsText(blob, 'UTF-8');
+              });
+            } else {
+              var rd2 = new FileReader();
+              rd2.onload = function() {
+                navigator.share({ title: fileName, text: String(rd2.result || '').replace(/^\uFEFF/, '').slice(0, 15000) }).catch(function() {});
               };
-              btnRow.appendChild(shareBtn);
+              rd2.readAsText(blob, 'UTF-8');
             }
-          } catch (e) {}
+          };
+          btnRow.appendChild(shareBtn);
+        }
+
+        // 3. In-app View / Copy / Print PDF fallback (works 100% even in strict WebViews / APKs)
+        if (blob) {
+          var viewBtn = document.createElement('button');
+          viewBtn.textContent = '👁️ দেখুন / কপি';
+          viewBtn.style.cssText = 'flex:1; min-width:95px; background:#e3f2fd; color:#0d47a1; border:none; padding:8px 8px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer;';
+          viewBtn.onclick = function() {
+            openMobileFilePreview(blob, fileName);
+          };
+          btnRow.appendChild(viewBtn);
         }
 
         bar.appendChild(topRow);
@@ -170,15 +306,19 @@
 
         setTimeout(function() {
           if (bar.parentNode) bar.parentNode.removeChild(bar);
-        }, 20000);
+        }, 45000);
       }
 
       var origAnchorClick = HTMLAnchorElement.prototype.click;
 
       window.downloadFileSafeBlob = function(blob, fileName, existingBlobUrl) {
         var cleanName = sanitizeDownloadName(fileName);
-        var url = existingBlobUrl || origCreateObjectURL(blob);
-        if (blob) blobRegistry[url] = blob;
+        var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (window.innerWidth <= 820 && ('ontouchstart' in window));
+
+        // Force octet-stream on mobile so Android Chrome downloads instead of opening/ignoring
+        var dlBlob = (isMobile && blob) ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
+        var url = dlBlob ? origCreateObjectURL(dlBlob) : existingBlobUrl;
+        if (blob && url) blobRegistry[url] = blob;
 
         var safeA = document.createElement('a');
         safeA.href = url;
@@ -194,17 +334,16 @@
           try { window.open(url, '_blank'); } catch (e2) {}
         }
 
-        var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (window.innerWidth <= 820 && ('ontouchstart' in window));
         if (isMobile) {
           showMobileDownloadBar(url, blob, cleanName);
         }
 
         setTimeout(function() {
           if (safeA.parentNode) safeA.parentNode.removeChild(safeA);
-          if (!existingBlobUrl) {
+          if (dlBlob) {
             try { URL.revokeObjectURL(url); } catch (e) {}
           }
-        }, 65000);
+        }, 90000);
       };
 
       HTMLAnchorElement.prototype.click = function() {
@@ -4469,7 +4608,7 @@
     window.downloadCattleProfilePDF = function() {
       if (!window.currentCowProfTag) return;
       var p = getCattleProfileData(window.currentCowProfTag);
-      var safeTag = String(p.tag || 'Cow').replace(/[^a-zA-Z0-9_-]/g, '_');
+      var safeTag = String(p.tag || 'Cow').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'Cow';
       var fileName = 'Cow_Profile_' + safeTag + '.pdf';
       var cardHtml = buildCattleProfileCardHtml(p);
 
@@ -4534,7 +4673,7 @@
       var p = getCattleProfileData(window.currentCowProfTag);
       var c = p.cowInfo || {};
 
-      var safeTag = String(p.tag || 'Cow').replace(/[^a-zA-Z0-9_-]/g, '_');
+      var safeTag = String(p.tag || 'Cow').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'Cow';
       var periodSlug = window.currentCowProfDate
         ? window.currentCowProfDate
         : (window.currentCowProfFrom || window.currentCowProfTo)
