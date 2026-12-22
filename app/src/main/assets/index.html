@@ -252,7 +252,7 @@
         var btnRow = document.createElement('div');
         btnRow.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
 
-        // 1. Direct Download (clean blob: octet-stream without target='_blank' so Android Chrome/PWA allows it)
+        // 1. Direct Download (Native APK Bridge -> clean blob: octet-stream for Chrome/PWA)
         var dlLink = document.createElement('a');
         dlLink.href = octetBlobUrl;
         dlLink.download = fileName;
@@ -260,6 +260,12 @@
         dlLink.setAttribute('data-nanda-direct', '1');
         dlLink.textContent = '📥 ডাউনলোড';
         dlLink.style.cssText = 'flex:1; min-width:90px; text-align:center; background:#ffffff; color:#1b5e20; text-decoration:none; padding:8px 8px; border-radius:8px; font-size:12px; font-weight:700;';
+        dlLink.onclick = function(ev) {
+          if (blob && tryNativeApkDownload(blob, fileName)) {
+            ev.preventDefault();
+            return false;
+          }
+        };
         btnRow.appendChild(dlLink);
 
         // 2. Native Android/iOS Share / Save to Files / Drive / WhatsApp (with text fallback if file share rejected)
@@ -309,11 +315,98 @@
         }, 45000);
       }
 
+      function blobToBase64(blob, cb) {
+        try {
+          var reader = new FileReader();
+          reader.onloadend = function() {
+            var res = String(reader.result || '');
+            var idx = res.indexOf(',');
+            cb(idx !== -1 ? res.slice(idx + 1) : res);
+          };
+          reader.onerror = function() { cb(''); };
+          reader.readAsDataURL(blob);
+        } catch (e) {
+          cb('');
+        }
+      }
+
+      function inferMimeType(fileName, blob) {
+        var bType = (blob && blob.type) ? String(blob.type).split(';')[0].trim() : '';
+        if (bType && bType !== 'application/octet-stream') return bType;
+        var ext = (String(fileName || '').split('.').pop() || '').toLowerCase();
+        if (ext === 'csv') return 'text/csv';
+        if (ext === 'doc') return 'application/msword';
+        if (ext === 'pdf') return 'application/pdf';
+        if (ext === 'json') return 'application/json';
+        if (ext === 'txt') return 'text/plain';
+        if (ext === 'html' || ext === 'htm') return 'text/html';
+        return 'application/octet-stream';
+      }
+
+      function tryNativeApkDownload(blob, fileName) {
+        if (!blob) return false;
+        var mime = inferMimeType(fileName, blob);
+
+        // 1. Android WebView JavascriptInterface (AndroidDownloader.saveBase64File)
+        if (window.AndroidDownloader && typeof window.AndroidDownloader.saveBase64File === 'function') {
+          blobToBase64(blob, function(b64) {
+            if (!b64) return;
+            try {
+              window.AndroidDownloader.saveBase64File(b64, fileName, mime);
+              if (typeof showAppToast === 'function') showAppToast('✅ ডাউনলোড হয়েছে: ' + fileName);
+            } catch (e) {
+              console.error('AndroidDownloader error:', e);
+            }
+          });
+          return true;
+        }
+
+        // 2. Capacitor Filesystem (+ Share if available)
+        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) {
+          blobToBase64(blob, function(b64) {
+            if (!b64) return;
+            try {
+              var fs = window.Capacitor.Plugins.Filesystem;
+              fs.writeFile({
+                path: fileName,
+                data: b64,
+                directory: 'DOCUMENTS'
+              }).then(function(res) {
+                if (typeof showAppToast === 'function') showAppToast('✅ ফাইল সেভ হয়েছে (Documents): ' + fileName);
+                if (window.Capacitor.Plugins.Share && res && res.uri) {
+                  window.Capacitor.Plugins.Share.share({ title: fileName, url: res.uri }).catch(function() {});
+                }
+              }).catch(function() {
+                fs.writeFile({
+                  path: fileName,
+                  data: b64,
+                  directory: 'CACHE'
+                }).then(function(res2) {
+                  if (window.Capacitor.Plugins.Share && res2 && res2.uri) {
+                    window.Capacitor.Plugins.Share.share({ title: fileName, url: res2.uri }).catch(function() {});
+                  }
+                }).catch(function() {});
+              });
+            } catch (e) {
+              console.error('Capacitor download error:', e);
+            }
+          });
+          return true;
+        }
+
+        return false;
+      }
+
       var origAnchorClick = HTMLAnchorElement.prototype.click;
 
       window.downloadFileSafeBlob = function(blob, fileName, existingBlobUrl) {
         var cleanName = sanitizeDownloadName(fileName);
         var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (window.innerWidth <= 820 && ('ontouchstart' in window));
+
+        // If running inside custom Android APK (WebView bridge / Capacitor), save natively to Downloads/Documents
+        if (blob && tryNativeApkDownload(blob, cleanName)) {
+          return;
+        }
 
         // Force octet-stream on mobile so Android Chrome downloads instead of opening/ignoring
         var dlBlob = (isMobile && blob) ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
@@ -4148,8 +4241,8 @@
 
       var insRows = [];
       var totalInsCost = 0;
-      for (var ik in farmStore.insurance) {
-        var ins = farmStore.insurance[ik];
+      for (var ik in farmStore.insuranceLoans) {
+        var ins = farmStore.insuranceLoans[ik];
         if (ins && (ins.cowTag || '').trim().toUpperCase() === tagUp && cowProfMatchesDate(ins.startDate || ins.dueDate)) {
           totalInsCost += Number(ins.amount) || 0;
           insRows.push(ins);
