@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.net.URLDecoder;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private WebView webView;
@@ -85,15 +86,29 @@ public class MainActivity extends Activity {
         webView.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
-                String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
-                if (fileName == null || fileName.trim().isEmpty() || fileName.equals("downloadfile.bin")) {
-                    fileName = "Nanda_Dairy_File";
+                String fallbackName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                if (fallbackName == null || fallbackName.trim().isEmpty() || fallbackName.equals("downloadfile.bin")) {
+                    fallbackName = "Nanda_Dairy_File";
                 }
                 String safeMime = (mimetype != null && !mimetype.trim().isEmpty()) ? mimetype : "application/octet-stream";
 
                 if (url != null && url.startsWith("blob:")) {
                     String js = "(function(){"
-                            + "fetch(" + JSONObject.quote(url) + ")"
+                            + "var targetUrl = " + JSONObject.quote(url) + ";"
+                            + "var realName = '';"
+                            + "var links = document.querySelectorAll('a[download]');"
+                            + "for (var i = links.length - 1; i >= 0; i--) {"
+                            + "  if (links[i].href === targetUrl || links[i].getAttribute('href') === targetUrl) {"
+                            + "    realName = links[i].getAttribute('download') || '';"
+                            + "    break;"
+                            + "  }"
+                            + "}"
+                            + "if (!realName) {"
+                            + "  var barLink = document.querySelector('#nandaMobileDownloadBar a[download]');"
+                            + "  if (barLink) realName = barLink.getAttribute('download') || '';"
+                            + "}"
+                            + "if (!realName) realName = " + JSONObject.quote(fallbackName) + ";"
+                            + "fetch(targetUrl)"
                             + ".then(function(r){ return r.blob(); })"
                             + ".then(function(b){"
                             + "  var fr = new FileReader();"
@@ -101,8 +116,7 @@ public class MainActivity extends Activity {
                             + "    var res = String(fr.result || '');"
                             + "    var idx = res.indexOf(',');"
                             + "    if(idx !== -1 && window.AndroidDownloader){"
-                            + "      window.AndroidDownloader.saveBase64File(res.slice(idx+1), "
-                            + JSONObject.quote(fileName) + ", " + JSONObject.quote(safeMime) + ");"
+                            + "      window.AndroidDownloader.saveBase64File(res.slice(idx+1), realName, " + JSONObject.quote(safeMime) + ");"
                             + "    }"
                             + "  };"
                             + "  fr.readAsDataURL(b);"
@@ -110,12 +124,24 @@ public class MainActivity extends Activity {
                             + "})();";
                     webView.evaluateJavascript(js, null);
                 } else if (url != null && url.startsWith("data:")) {
-                    saveDataUri(url, fileName, safeMime);
+                    saveDataUri(url, fallbackName, safeMime);
                 }
             }
         });
 
         webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    private String resolveMimeFromName(String fileName, String fallbackMime) {
+        String lower = (fileName != null) ? fileName.toLowerCase(Locale.ROOT) : "";
+        if (lower.endsWith(".csv")) return "text/csv";
+        if (lower.endsWith(".doc")) return "application/msword";
+        if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".txt")) return "text/plain";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        return (fallbackMime != null && !fallbackMime.trim().isEmpty()) ? fallbackMime : "application/octet-stream";
     }
 
     private void saveDataUri(String dataUri, String fileName, String fallbackMime) {
@@ -127,7 +153,7 @@ public class MainActivity extends Activity {
             String mime = meta.split(";")[0];
             if (mime == null || mime.trim().isEmpty()) mime = fallbackMime;
             byte[] bytes;
-            if (meta.toLowerCase().contains(";base64")) {
+            if (meta.toLowerCase(Locale.ROOT).contains(";base64")) {
                 bytes = Base64.decode(raw, Base64.DEFAULT);
             } else {
                 String decoded = URLDecoder.decode(raw, "UTF-8");
@@ -144,9 +170,7 @@ public class MainActivity extends Activity {
             String safeName = (fileName == null || fileName.trim().isEmpty())
                     ? "Nanda_Dairy_File"
                     : fileName.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
-            String safeMime = (mimeType != null && !mimeType.trim().isEmpty())
-                    ? mimeType
-                    : "application/octet-stream";
+            String safeMime = resolveMimeFromName(safeName, mimeType);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
