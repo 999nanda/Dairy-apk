@@ -240,7 +240,7 @@
         var btnRow = document.createElement('div');
         btnRow.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
 
-        // 1. Direct Download (clean blob: octet-stream without target='_blank' so Android Chrome/PWA allows it)
+        // 1. Direct Download (Native APK Bridge -> clean blob: octet-stream for Chrome/PWA)
         var dlLink = document.createElement('a');
         dlLink.href = octetBlobUrl;
         dlLink.download = fileName;
@@ -248,6 +248,12 @@
         dlLink.setAttribute('data-nanda-direct', '1');
         dlLink.textContent = '📥 ডাউনলোড';
         dlLink.style.cssText = 'flex:1; min-width:90px; text-align:center; background:#ffffff; color:#1b5e20; text-decoration:none; padding:8px 8px; border-radius:8px; font-size:12px; font-weight:700;';
+        dlLink.onclick = function(ev) {
+          if (blob && tryNativeApkDownload(blob, fileName)) {
+            ev.preventDefault();
+            return false;
+          }
+        };
         btnRow.appendChild(dlLink);
 
         // 2. Native Android/iOS Share / Save to Files / Drive / WhatsApp (with text fallback if file share rejected)
@@ -297,11 +303,98 @@
         }, 45000);
       }
 
+      function blobToBase64(blob, cb) {
+        try {
+          var reader = new FileReader();
+          reader.onloadend = function() {
+            var res = String(reader.result || '');
+            var idx = res.indexOf(',');
+            cb(idx !== -1 ? res.slice(idx + 1) : res);
+          };
+          reader.onerror = function() { cb(''); };
+          reader.readAsDataURL(blob);
+        } catch (e) {
+          cb('');
+        }
+      }
+
+      function inferMimeType(fileName, blob) {
+        var bType = (blob && blob.type) ? String(blob.type).split(';')[0].trim() : '';
+        if (bType && bType !== 'application/octet-stream') return bType;
+        var ext = (String(fileName || '').split('.').pop() || '').toLowerCase();
+        if (ext === 'csv') return 'text/csv';
+        if (ext === 'doc') return 'application/msword';
+        if (ext === 'pdf') return 'application/pdf';
+        if (ext === 'json') return 'application/json';
+        if (ext === 'txt') return 'text/plain';
+        if (ext === 'html' || ext === 'htm') return 'text/html';
+        return 'application/octet-stream';
+      }
+
+      function tryNativeApkDownload(blob, fileName) {
+        if (!blob) return false;
+        var mime = inferMimeType(fileName, blob);
+
+        // 1. Android WebView JavascriptInterface (AndroidDownloader.saveBase64File)
+        if (window.AndroidDownloader && typeof window.AndroidDownloader.saveBase64File === 'function') {
+          blobToBase64(blob, function(b64) {
+            if (!b64) return;
+            try {
+              window.AndroidDownloader.saveBase64File(b64, fileName, mime);
+              if (typeof showAppToast === 'function') showAppToast('✅ ডাউনলোড হয়েছে: ' + fileName);
+            } catch (e) {
+              console.error('AndroidDownloader error:', e);
+            }
+          });
+          return true;
+        }
+
+        // 2. Capacitor Filesystem (+ Share if available)
+        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) {
+          blobToBase64(blob, function(b64) {
+            if (!b64) return;
+            try {
+              var fs = window.Capacitor.Plugins.Filesystem;
+              fs.writeFile({
+                path: fileName,
+                data: b64,
+                directory: 'DOCUMENTS'
+              }).then(function(res) {
+                if (typeof showAppToast === 'function') showAppToast('✅ ফাইল সেভ হয়েছে (Documents): ' + fileName);
+                if (window.Capacitor.Plugins.Share && res && res.uri) {
+                  window.Capacitor.Plugins.Share.share({ title: fileName, url: res.uri }).catch(function() {});
+                }
+              }).catch(function() {
+                fs.writeFile({
+                  path: fileName,
+                  data: b64,
+                  directory: 'CACHE'
+                }).then(function(res2) {
+                  if (window.Capacitor.Plugins.Share && res2 && res2.uri) {
+                    window.Capacitor.Plugins.Share.share({ title: fileName, url: res2.uri }).catch(function() {});
+                  }
+                }).catch(function() {});
+              });
+            } catch (e) {
+              console.error('Capacitor download error:', e);
+            }
+          });
+          return true;
+        }
+
+        return false;
+      }
+
       var origAnchorClick = HTMLAnchorElement.prototype.click;
 
       window.downloadFileSafeBlob = function(blob, fileName, existingBlobUrl) {
         var cleanName = sanitizeDownloadName(fileName);
         var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (window.innerWidth <= 820 && ('ontouchstart' in window));
+
+        // If running inside custom Android APK (WebView bridge / Capacitor), save natively to Downloads/Documents
+        if (blob && tryNativeApkDownload(blob, cleanName)) {
+          return;
+        }
 
         // Force octet-stream on mobile so Android Chrome downloads instead of opening/ignoring
         var dlBlob = (isMobile && blob) ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
@@ -396,42 +489,18 @@
     window.handleLoginIdKey = function(event) {
       if (event.key === 'Enter' || event.keyCode === 13) {
         event.preventDefault();
-        var idEl = getEl('loginId');
-        var passEl = getEl('loginPass');
-        var errEl = getEl('loginErr');
-        var u = (idEl ? idEl.value : '').trim();
-        var p = (passEl ? passEl.value : '').trim();
-
-        if (!u) {
-          if (errEl) errEl.innerText = 'অনুগ্রহ করে User ID লিখুন!';
-          if (idEl) {
-            idEl.removeAttribute('readonly');
-            idEl.focus();
-          }
-          return;
-        }
-
-        if (!p) {
-          if (errEl) errEl.innerText = 'অনুগ্রহ করে Password লিখুন!';
-          if (passEl) {
-            passEl.removeAttribute('readonly');
-            passEl.focus();
-          }
-          return;
-        }
-
-        window.doLogin();
+        window.doLogin(true);
       }
     };
 
     window.handleLoginPassKey = function(event) {
       if (event.key === 'Enter' || event.keyCode === 13) {
         event.preventDefault();
-        window.doLogin();
+        window.doLogin(false);
       }
     };
 
-    window.doLogin = function() {
+    window.doLogin = function(fromIdEnter) {
       var idEl = getEl('loginId');
       var passEl = getEl('loginPass');
       var errEl = getEl('loginErr');
@@ -439,25 +508,38 @@
       var u = uRaw.toLowerCase();
       var p = (passEl ? passEl.value : '').trim();
 
+      var focusField = function(el, selectAll) {
+        if (!el) return;
+        el.removeAttribute('readonly');
+        el.focus();
+        if (selectAll && typeof el.select === 'function') {
+          try { el.select(); } catch (e) {}
+        }
+        setTimeout(function() {
+          el.removeAttribute('readonly');
+          el.focus();
+          if (selectAll && typeof el.select === 'function') {
+            try { el.select(); } catch (e) {}
+          }
+        }, 20);
+      };
+
       if (!uRaw) {
         if (errEl) errEl.innerText = 'অনুগ্রহ করে User ID লিখুন!';
-        if (idEl) {
-          idEl.removeAttribute('readonly');
-          idEl.focus();
-        }
+        focusField(idEl, false);
         return;
       }
 
-      if (!p) {
-        if (errEl) errEl.innerText = 'অনুগ্রহ করে Password লিখুন!';
-        if (passEl) {
-          passEl.removeAttribute('readonly');
-          passEl.focus();
-        }
+      var isIdValid = (u === 'nanda');
+      var isPassValid = (p === '1234');
+
+      if (isIdValid && !p) {
+        if (errEl) errEl.innerText = fromIdEnter ? '' : 'অনুগ্রহ করে Password লিখুন!';
+        focusField(passEl, false);
         return;
       }
 
-      if (u === 'nanda' && p === '1234') {
+      if (isIdValid && isPassValid) {
         try { localStorage.setItem('nanda_auth_status', 'logged_in'); } catch (e) {}
         if (errEl) errEl.innerText = '';
         getEl('loginScreen').style.display = 'none';
@@ -465,10 +547,18 @@
         if (typeof window.listenAllData === 'function') {
           window.listenAllData();
         }
+        return;
+      }
+
+      if (!isIdValid && (!p || isPassValid)) {
+        if (errEl) errEl.innerText = 'User ID ভুল আছে!';
+        focusField(idEl, true);
+      } else if (isIdValid && !isPassValid) {
+        if (errEl) errEl.innerText = 'Password ভুল আছে!';
+        focusField(passEl, true);
       } else {
-        if (errEl) {
-          errEl.innerText = 'ভুল আইডি বা পাসওয়ার্ড!';
-        }
+        if (errEl) errEl.innerText = 'User ID এবং Password ভুল আছে!';
+        focusField(idEl, true);
       }
     };
 
@@ -610,7 +700,7 @@
       var paid = info ? info.totalPaid : 0;
 
       var msg = 'নমস্কার ' + name + ',\n' +
-        '*Nanda Dairy & Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
+        '*Nanda Dairy And Agro*-এর পক্ষ থেকে আপনার হিসাবের সারসংক্ষেপ:\n' +
         '• সর্বমোট বিল: ₹' + billed.toLocaleString() + '\n' +
         '• মোট পরিশোধ: ₹' + paid.toLocaleString() + '\n' +
         '• *বর্তমান বকেয়া: ₹' + due.toLocaleString() + '*\n\n' +
@@ -1616,7 +1706,7 @@
       setInvoiceWhatsAppPayload({
         name: custName,
         phone: cPhone,
-        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - মাসিক বিল (' + mn + '/' + yr + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• এই মাসের বিল: ₹' + monthBill.toLocaleString() + '\n• এই মাসে পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - মাসিক বিল (' + mn + '/' + yr + ')\n• মোট এন্ট্রি: ' + items.length + ' টি\n• এই মাসের বিল: ₹' + monthBill.toLocaleString() + '\n• এই মাসে পরিশোধ: ₹' + monthPaid.toLocaleString() + '\n• *সর্বমোট বকেয়া: ₹' + liveDue.toLocaleString() + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
@@ -1798,7 +1888,7 @@
     window.printSpecificModal = function(target) {
       document.body.setAttribute('data-print', target);
       var origTitle = document.title;
-      document.title = "Nanda Dairy & Agro";
+      document.title = "Nanda Dairy And Agro";
       var restoreAfterPrint = function() {
         document.title = origTitle;
         window.removeEventListener('afterprint', restoreAfterPrint);
@@ -2725,7 +2815,7 @@
 
       return '<div style="font-family:Segoe UI,sans-serif; color:#222; padding:8px;">' +
         '<div style="border-bottom:2px solid #1b5e20; padding-bottom:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">' +
-          '<div><h2 style="color:#1b5e20; margin:0; font-size:18px;">Nanda Dairy & Agro</h2><div style="font-size:12px; color:#555;">Cattle Profile / Vet & Buyer Health Card</div></div>' +
+          '<div><h2 style="color:#1b5e20; margin:0; font-size:18px;">Nanda Dairy And Agro</h2><div style="font-size:12px; color:#555;">Cattle Profile / Vet & Buyer Health Card</div></div>' +
           '<div style="text-align:right; font-size:11.5px;"><strong>Tag ID:</strong> ' + p.tag + '<br><strong>সময়কাল:</strong> ' + p.periodLabel + '</div>' +
         '</div>' +
         '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; width:100%; margin-bottom:10px; background:#f9fdfa; font-size:11.5px;">' +
@@ -2800,7 +2890,7 @@
       var latestBr = p.breedingRows.length ? (p.breedingRows[0].status + ' (AI: ' + formatDateBR(p.breedingRows[0].aiDate) + ')') : 'নেই';
 
       var msg =
-        '🐄 *Nanda Dairy & Agro - গরুর প্রোফাইল কার্ড*\n' +
+        '🐄 *Nanda Dairy And Agro - গরুর প্রোফাইল কার্ড*\n' +
         '━━━━━━━━━━━━━━━━━━\n' +
         '🏷️ *Tag ID:* ' + p.tag + '\n' +
         '📅 *সময়কাল:* ' + p.periodLabel + '\n' +
@@ -2847,7 +2937,7 @@
 
       if (format === 'csv') {
         var rows = [
-          ['Nanda Dairy & Agro - Cow Full Profile Report'],
+          ['Nanda Dairy And Agro - Cow Full Profile Report'],
           ['Tag ID', p.tag, 'Period', p.periodLabel],
           ['Breed', c.breed || '-', 'Breed Type', c.breedType || '-', 'Generation', c.generation || '-'],
           ['Lactation', c.lactation || 0, 'Status', c.status || '-', 'Weight (kg)', c.weight || 0],
@@ -2904,7 +2994,7 @@
       } else if (format === 'txt') {
         var lines = [
           '====================================================',
-          'NANDA DAIRY & AGRO - COW FULL PROFILE REPORT',
+          'NANDA DAIRY AND AGRO - COW FULL PROFILE REPORT',
           '====================================================',
           'Tag ID          : ' + p.tag,
           'Period          : ' + p.periodLabel,
@@ -3283,7 +3373,7 @@
         link.click();
         document.body.removeChild(link);
       } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Milk Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Milk Production Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Milk Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Milk Production Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
         exportData.forEach(function(rowArray, idx) {
           docHtml += "<tr>";
           rowArray.forEach(function(cell) {
@@ -3570,7 +3660,7 @@
         link.click();
         document.body.removeChild(link);
       } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Sales Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Sales & Billing Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Sales Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Sales & Billing Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(rowArray, idx) {
           docHtml += "<tr>";
           rowArray.forEach(function(cell) {
@@ -4423,7 +4513,7 @@
       setInvoiceWhatsAppPayload({
         name: d.name,
         phone: cPhone,
-        text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy & Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + d.name + ',\n*Nanda Dairy And Agro* - ইনভয়েস (' + formatDateBR(d.date) + ')\n• পণ্য: ' + (d.item || 'দুধ') + ' (' + (d.qty || 1) + ' × ₹' + (d.rate || 0) + ')\n• চালান মূল্য: ₹' + (d.total || 0) + '\n• পরিশোধ: ₹' + (d.paid || 0) + '\n• *' + dueLabel + ': ₹' + liveDue + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
@@ -4462,7 +4552,7 @@
       setInvoiceWhatsAppPayload({
         name: custName,
         phone: cPhone,
-        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy & Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
+        text: 'নমস্কার ' + custName + ',\n*Nanda Dairy And Agro* - পেমেন্ট রসিদ (' + dtStr + ')\n• বিবরণ: ' + descStr + '\n• জমা/পরিশোধ: ₹' + paidAmt + '\n• *বর্তমান বাকি: ₹' + balanceAfter + '*\n\nধন্যবাদ!'
       });
 
       getEl('invoiceModal').style.display = 'flex';
@@ -4817,7 +4907,7 @@
       
       var historyHtml = '<div style="font-family:sans-serif; padding:15px;">';
       historyHtml += '<div style="text-align:center; border-bottom:2px solid #1b5e20; padding-bottom:10px; margin-bottom:15px;">';
-      historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy & Agro</h2>';
+      historyHtml += '<h2 style="color:#1b5e20; margin:0;">Nanda Dairy And Agro</h2>';
       historyHtml += '<p style="font-size:13px; font-weight:bold; margin:3px 0;">Digital Health Passport & Vaccination Passbook</p>';
       historyHtml += '</div>';
 
@@ -4843,7 +4933,7 @@
         }
       }
       historyHtml += '</table>';
-      historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy & Agro</strong></p></div>';
+      historyHtml += '<div style="margin-top:30px; text-align:right; font-size:12px;"><p>Authorized Signatory</p><p><strong>Nanda Dairy And Agro</strong></p></div>';
       historyHtml += '</div>';
 
       var modal = getEl('digitalPassportModal');
@@ -5448,7 +5538,7 @@
         link.setAttribute("download", fileName + ".txt");
         document.body.appendChild(link); link.click(); document.body.removeChild(link);
       } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Feed Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Cattle Feeding Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Feed Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Cattle Feeding Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(rowArray, idx) {
           docHtml += "<tr>";
           rowArray.forEach(function(cell) {
@@ -5975,7 +6065,7 @@
         link.click();
         document.body.removeChild(link);
       } else if (format === 'doc') {
-        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Expense Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Expense Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Expense Record</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Expense Record</h2><p><strong>Period/Date:</strong> " + (targetDate ? targetDate : (targetMonth + "/" + targetYear)) + "</p><table border='1' style='border-collapse:collapse; width:100%; text-align:left; font-family:sans-serif;'>";
         exportData.forEach(function(rowArray, idx) {
           docHtml += "<tr>";
           rowArray.forEach(function(cell) {
@@ -6790,7 +6880,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Current Stock</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Current Stock & Valuation</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -6924,7 +7014,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Stock History</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Stock Movement History</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Stock History</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Stock Movement History</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -7241,7 +7331,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Semen Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Semen Stock & Conception Rate</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Semen Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Semen Stock & Conception Rate</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -7582,7 +7672,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Health Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Health & Treatment Report</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Health Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Health & Treatment Report</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -7815,7 +7905,7 @@
     window.downloadFilteredBackupJson = function() {
       var ds = getFilteredBackupDataset();
       var payload = {
-        meta: { farm: 'Nanda Dairy & Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
+        meta: { farm: 'Nanda Dairy And Agro', period: ds.periodLabel, exportedAt: new Date().toISOString() },
         cattle: ds.cattle, milk: ds.milk, customers: ds.customers, sales: ds.sales,
         expenses: ds.expenses, orders: ds.orders, stock: ds.stock, breeding: ds.breeding,
         health: ds.health, insuranceLoans: ds.insuranceLoans, feedRations: ds.feedRations,
@@ -7837,7 +7927,7 @@
 
       var rows = [
         ['Section', 'Details / Count', 'Total Value / Qty'],
-        ['Period', ds.periodLabel, 'Nanda Dairy & Agro'],
+        ['Period', ds.periodLabel, 'Nanda Dairy And Agro'],
         ['Cattle', Object.keys(ds.cattle).length + ' Cattle', '-'],
         ['Milk Production', Object.keys(ds.milk).length + ' Entries', milkL.toFixed(1) + ' L'],
         ['Customers', Object.keys(ds.customers).length + ' Customers', '-'],
@@ -7857,7 +7947,7 @@
         var txt = "data:text/plain;charset=utf-8," + rows.map(function(r){ return r.join(" \t "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Backup Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Backup Summary (" + ds.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12.5px;'>";
         rows.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:7px; background:#e8f5e9;'>" + cell + "</th>" : "<td style='padding:7px;'>" + cell + "</td>"; }).join("") + "</tr>";
         });
@@ -8335,7 +8425,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(r){ return r.join(" : "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Dashboard Summary</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Dashboard Summary (" + m.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:13px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Dashboard Summary</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Dashboard Summary (" + m.periodLabel + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:13px;'>";
         exportData.forEach(function(r, idx) {
           h += "<tr>" + r.map(function(cell){ return idx === 0 ? "<th style='padding:8px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:8px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -8769,7 +8859,7 @@
         var txt = "data:text/plain;charset=utf-8,\uFEFF" + exportData.map(function(row){ return row.join(" : "); }).join("\r\n");
         var a = document.createElement("a"); a.href = encodeURI(txt); a.download = fileName + ".txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (format === 'doc') {
-        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+        var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
         exportData.forEach(function(row, idx) {
           h += "<tr>" + row.map(function(cell){ return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>"+cell+"</th>" : "<td style='padding:6px;'>"+cell+"</td>"; }).join("") + "</tr>";
         });
@@ -8878,5 +8968,661 @@
     document.addEventListener('DOMContentLoaded', enhanceModularDom);
   } else {
     enhanceModularDom();
+  }
+})();
+
+
+// ============================================================================
+// সুষম গো-খাদ্য ও খামার খরচ ক্যালকুলেটর (Balanced Feed Calculator Module)
+// ============================================================================
+(function() {
+  var BFC_STORAGE_KEY = 'cattle_feed_app_v1';
+  var BFC_FEED_NAMES = [
+    '১. কাল্ফ স্টার্টার (২০–৯০ দিন পর্যন্ত)',
+    '২. হিফার ফীড (৯০ দিন– বাচ্চা দেওয়ার ১ মাস আগে পর্যন্ত)',
+    '৩. ট্রানজিশন ফীড বাচ্চা দেওয়ার (২০–২৫ দিন আগে থেকে)',
+    '৪. দুধেল গরুর ফীড (২৫+ কেজি দুধ দেয় যে গরু)',
+    '৫. কমন ফীড (সবার জন্য)'
+  ];
+
+  var BFC_DEFAULT_STATE = {
+    batchKg: 100,
+    making: { grind: 0, mix: 0, bag: 0 },
+    extras: { grass: 0, straw: 0, mineral: 0, salt: 0 },
+    milkPrice: 0,
+    ingredients: [
+      { name: 'সরষে খোল',         group: 'প্রোটিন',      cp: 36.0, cf: 10.0, tdn: 72.0, price: 39.5, active: 'আছে', base: [0, 12, 5, 10, 12] },
+      { name: 'বাদাম খোল',        group: 'প্রোটিন',      cp: 42.0, cf: 9.0,  tdn: 75.0, price: 59.0, active: 'আছে', base: [10, 0, 5, 9, 4] },
+      { name: 'ভুট্টা',            group: 'শক্তি',        cp: 9.0,  cf: 2.5,  tdn: 85.0, price: 35.0, active: 'আছে', base: [40, 25, 38, 38, 30] },
+      { name: 'গমের ভুসি',        group: 'ফাইবার ও ডাল', cp: 14.5, cf: 10.5, tdn: 68.0, price: 38.0, active: 'আছে', base: [10, 14, 10, 8, 12] },
+      { name: 'ছোলা ডালের ভূষি',   group: 'ফাইবার ও ডাল', cp: 17.5, cf: 15.0, tdn: 72.0, price: 41.0, active: 'আছে', base: [8, 0, 0, 6, 0] },
+      { name: 'অড়হর ডালের ভূষি',  group: 'ফাইবার ও ডাল', cp: 17.0, cf: 16.0, tdn: 70.0, price: 36.0, active: 'আছে', base: [0, 6, 5, 0, 4] },
+      { name: 'মসুর ডালের ভূষি',   group: 'ফাইবার ও ডাল', cp: 17.5, cf: 14.0, tdn: 70.0, price: 27.0, active: 'আছে', base: [7, 12, 10, 5, 10] },
+      { name: 'মটর ডাল খোসা',     group: 'ফাইবার ও ডাল', cp: 12.0, cf: 26.0, tdn: 62.0, price: 31.0, active: 'আছে', base: [0, 6, 5, 0, 4] },
+      { name: 'কলাই ডালের ভূষি',   group: 'ফাইবার ও ডাল', cp: 16.0, cf: 16.0, tdn: 68.0, price: 24.0, active: 'আছে', base: [0, 16, 14, 8, 13] },
+      { name: 'খেসারি ডালের ভূষি', group: 'ফাইবার ও ডাল', cp: 18.0, cf: 15.0, tdn: 68.0, price: 32.0, active: 'আছে', base: [0, 5, 0, 0, 3] },
+      { name: 'মুগ ডালের ভূষি',    group: 'ফাইবার ও ডাল', cp: 18.0, cf: 14.0, tdn: 70.0, price: 41.0, active: 'আছে', base: [5, 0, 0, 0, 0] },
+      { name: 'সয়াবিনের ভূষি',    group: 'প্রোটিন',      cp: 45.0, cf: 6.5,  tdn: 78.0, price: 60.0, active: 'আছে', base: [20, 4, 8, 16, 8] },
+      { name: 'চাল খুদ / ভাঙা চাল', group: 'শক্তি',       cp: 8.0,  cf: 1.0,  tdn: 84.0, price: 26.0, active: 'নেই', base: [15, 12, 15, 15, 15] },
+      { name: 'গম ভাঙা',           group: 'শক্তি',        cp: 12.0, cf: 2.5,  tdn: 82.0, price: 29.0, active: 'নেই', base: [15, 12, 15, 15, 15] },
+      { name: 'বাজরা / জোয়ার',     group: 'শক্তি',        cp: 10.5, cf: 2.5,  tdn: 80.0, price: 30.0, active: 'নেই', base: [10, 10, 12, 12, 12] },
+      { name: 'চিটাগুড় (Molasses)', group: 'শক্তি',       cp: 3.0,  cf: 0.0,  tdn: 75.0, price: 22.0, active: 'নেই', base: [3, 4, 4, 4, 4] },
+      { name: 'তিলের খোল',         group: 'প্রোটিন',      cp: 40.0, cf: 7.0,  tdn: 76.0, price: 48.0, active: 'নেই', base: [8, 8, 6, 10, 8] },
+      { name: 'তুলাবীজ / বিনোলা খোল', group: 'প্রোটিন',   cp: 28.0, cf: 18.0, tdn: 70.0, price: 36.0, active: 'নেই', base: [0, 8, 6, 10, 8] },
+      { name: 'ভুট্টার DDGS',      group: 'প্রোটিন',      cp: 29.0, cf: 8.0,  tdn: 80.0, price: 34.0, active: 'নেই', base: [6, 8, 6, 10, 8] },
+      { name: 'তিসির খোল',         group: 'প্রোটিন',      cp: 32.0, cf: 9.0,  tdn: 74.0, price: 45.0, active: 'নেই', base: [10, 6, 5, 8, 6] },
+      { name: 'চালের কুঁড়ো (Rice Polish)', group: 'ফাইবার ও ডাল', cp: 12.0, cf: 9.0, tdn: 72.0, price: 24.0, active: 'নেই', base: [8, 14, 10, 8, 12] },
+      { name: 'ডি-অয়েলড রাইস ব্রান (DORB)', group: 'ফাইবার ও ডাল', cp: 14.0, cf: 13.0, tdn: 62.0, price: 18.0, active: 'নেই', base: [0, 14, 10, 8, 12] }
+    ],
+    cows: [
+      { name: 'গরু-০১', type: 'দুধেল গরু', milk: 25 }
+    ]
+  };
+
+  function cloneState(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function normalizeBfcState(raw) {
+    var def = cloneState(BFC_DEFAULT_STATE);
+    if (!raw || typeof raw !== 'object') return def;
+    var mergedIngs = Array.isArray(raw.ingredients) && raw.ingredients.length ? raw.ingredients.slice() : def.ingredients.slice();
+    var existingNames = {};
+    for (var i = 0; i < mergedIngs.length; i++) {
+      if (mergedIngs[i] && mergedIngs[i].name) existingNames[String(mergedIngs[i].name).trim()] = true;
+    }
+    for (var j = 0; j < def.ingredients.length; j++) {
+      var dIng = def.ingredients[j];
+      if (!existingNames[String(dIng.name).trim()]) {
+        mergedIngs.push(dIng);
+      }
+    }
+    return {
+      batchKg: (+raw.batchKg > 0) ? +raw.batchKg : def.batchKg,
+      making: {
+        grind: +(raw.making && raw.making.grind) || 0,
+        mix: +(raw.making && raw.making.mix) || 0,
+        bag: +(raw.making && raw.making.bag) || 0
+      },
+      extras: {
+        grass: +(raw.extras && raw.extras.grass) || 0,
+        straw: +(raw.extras && raw.extras.straw) || 0,
+        mineral: +(raw.extras && raw.extras.mineral) || 0,
+        salt: +(raw.extras && raw.extras.salt) || 0
+      },
+      milkPrice: +raw.milkPrice || 0,
+      ingredients: mergedIngs,
+      cows: Array.isArray(raw.cows) ? raw.cows : def.cows
+    };
+  }
+
+  var bfcState = cloneState(BFC_DEFAULT_STATE);
+  try {
+    var savedLocal = localStorage.getItem(BFC_STORAGE_KEY);
+    if (savedLocal) bfcState = normalizeBfcState(JSON.parse(savedLocal));
+  } catch (e) {}
+
+  window.bfcState = bfcState;
+  var bfcFirebaseTimer = null;
+  var bfcFirebaseBound = false;
+  var bfcLastLocalEdit = 0;
+
+  function bfcSyncToCloud() {
+    bfcLastLocalEdit = Date.now();
+    try { localStorage.setItem(BFC_STORAGE_KEY, JSON.stringify(bfcState)); } catch (e) {}
+    if (typeof db !== 'undefined' && db) {
+      clearTimeout(bfcFirebaseTimer);
+      bfcFirebaseTimer = setTimeout(function() {
+        try { db.ref('balancedFeedCalc').set(bfcState); } catch (e) {}
+      }, 500);
+    }
+  }
+
+  function bfcBindFirebase() {
+    if (bfcFirebaseBound) return;
+    if (typeof db === 'undefined' || !db) return;
+    bfcFirebaseBound = true;
+    try {
+      db.ref('balancedFeedCalc').on('value', function(snap) {
+        if (Date.now() - bfcLastLocalEdit < 2000) return;
+        var val = snap.val();
+        if (val && typeof val === 'object') {
+          bfcState = normalizeBfcState(val);
+          window.bfcState = bfcState;
+          try { localStorage.setItem(BFC_STORAGE_KEY, JSON.stringify(bfcState)); } catch (e) {}
+          bfcRenderAll(true);
+        } else {
+          try { db.ref('balancedFeedCalc').set(bfcState); } catch (e) {}
+        }
+      });
+    } catch (e) {}
+  }
+
+  function bfcEsc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  window.bfcScrollToCalc = function() {
+    var card = document.getElementById('bfcCard');
+    if (card) {
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { card.scrollIntoView(); }
+    }
+  };
+
+  window.bfcOpenTab = function(tabName, btn) {
+    var panels = ['prices', 'batch', 'cows'];
+    for (var i = 0; i < panels.length; i++) {
+      var p = document.getElementById('bfc-panel-' + panels[i]);
+      if (p) {
+        if (panels[i] === tabName) p.classList.remove('bfc-hidden');
+        else p.classList.add('bfc-hidden');
+      }
+      var tb = document.getElementById('bfc-tbtn-' + panels[i]);
+      if (tb) tb.classList.remove('active');
+    }
+    if (btn && btn.classList) btn.classList.add('active');
+    else {
+      var ab = document.getElementById('bfc-tbtn-' + tabName);
+      if (ab) ab.classList.add('active');
+    }
+    if (tabName === 'batch') window.bfcRenderBatch();
+    if (tabName === 'cows') window.bfcRenderCows();
+  };
+
+  var BFC_GROUP_TARGETS = [
+    { 'প্রোটিন': 30, 'শক্তি': 40, 'ফাইবার ও ডাল': 30 },
+    { 'প্রোটিন': 16, 'শক্তি': 25, 'ফাইবার ও ডাল': 59 },
+    { 'প্রোটিন': 18, 'শক্তি': 38, 'ফাইবার ও ডাল': 44 },
+    { 'প্রোটিন': 35, 'শক্তি': 38, 'ফাইবার ও ডাল': 27 },
+    { 'প্রোটিন': 24, 'শক্তি': 30, 'ফাইবার ও ডাল': 46 }
+  ];
+
+  window.bfcCalculateFormula = function(feedIdx) {
+    var ings = bfcState.ingredients || [];
+    var groupTargetMap = BFC_GROUP_TARGETS[feedIdx] || BFC_GROUP_TARGETS[3];
+    var groupActive = {};
+
+    for (var i = 0; i < ings.length; i++) {
+      var item = ings[i];
+      var b = (item.base && item.base[feedIdx]) ? +item.base[feedIdx] : 0;
+      if (item.active === 'আছে') {
+        groupActive[item.group] = (groupActive[item.group] || 0) + b;
+      }
+    }
+
+    var rawPcts = [];
+    var totalRaw = 0;
+    for (var j = 0; j < ings.length; j++) {
+      var it = ings[j];
+      var bVal = (it.base && it.base[feedIdx]) ? +it.base[feedIdx] : 0;
+      var rp = 0;
+      var gTarget = (groupTargetMap[it.group] !== undefined) ? groupTargetMap[it.group] : 0;
+      if (it.active === 'আছে' && groupActive[it.group] > 0 && gTarget > 0) {
+        rp = bVal * (gTarget / groupActive[it.group]);
+      }
+      rawPcts.push(rp);
+      totalRaw += rp;
+    }
+
+    var makingPerKg = (+bfcState.making.grind || 0) + (+bfcState.making.mix || 0) + (+bfcState.making.bag || 0);
+    var batchKg = (+bfcState.batchKg > 0) ? +bfcState.batchKg : 100;
+    var rawCostPerKg = 0, cp = 0, cf = 0, tdn = 0;
+    var targetCp = 0, targetCf = 0, targetTdn = 0;
+    var baseCoreCount = Math.min(12, BFC_DEFAULT_STATE.ingredients.length);
+    for (var t = 0; t < baseCoreCount; t++) {
+      var cIng = BFC_DEFAULT_STATE.ingredients[t];
+      var cPct = (cIng.base && cIng.base[feedIdx]) ? +cIng.base[feedIdx] : 0;
+      targetCp += (cPct / 100) * (+cIng.cp || 0);
+      targetCf += (cPct / 100) * (+cIng.cf || 0);
+      targetTdn += (cPct / 100) * (+cIng.tdn || 0);
+    }
+
+    var rows = [];
+    for (var k = 0; k < ings.length; k++) {
+      var ing = ings[k];
+      var basePct = (ing.base && ing.base[feedIdx]) ? +ing.base[feedIdx] : 0;
+      var finalPct = totalRaw > 0 ? (rawPcts[k] / totalRaw) * 100 : 0;
+      var wt = (finalPct / 100) * batchKg;
+      var price = +ing.price || 0;
+      var cost = wt * price;
+
+      rawCostPerKg += (finalPct / 100) * price;
+      cp += (finalPct / 100) * (+ing.cp || 0);
+      cf += (finalPct / 100) * (+ing.cf || 0);
+      tdn += (finalPct / 100) * (+ing.tdn || 0);
+
+      rows.push({
+        name: ing.name,
+        group: ing.group,
+        cp: +ing.cp || 0,
+        cf: +ing.cf || 0,
+        tdn: +ing.tdn || 0,
+        price: price,
+        active: ing.active,
+        basePct: basePct,
+        finalPct: finalPct,
+        wt: wt,
+        cost: cost
+      });
+    }
+
+    rows.sort(function(a, b) {
+      return (+b.price || 0) - (+a.price || 0);
+    });
+
+    return {
+      rows: rows,
+      rawCostPerKg: rawCostPerKg,
+      makingPerKg: makingPerKg,
+      totalCostPerKg: rawCostPerKg + makingPerKg,
+      totalBatchCost: (rawCostPerKg + makingPerKg) * batchKg,
+      cp: cp, cf: cf, tdn: tdn,
+      targetCp: targetCp, targetCf: targetCf, targetTdn: targetTdn
+    };
+  };
+
+  window.bfcUpdateIngredientPrice = function(idx, val, shouldResort) {
+    if (!bfcState.ingredients[idx]) return;
+    bfcState.ingredients[idx].price = +val || 0;
+    bfcSyncToCloud();
+    if (shouldResort) window.bfcRenderPrices(false);
+    window.bfcRenderBatch();
+    window.bfcRenderCows();
+  };
+
+  window.bfcUpdateIngredientActive = function(idx, val) {
+    if (!bfcState.ingredients[idx]) return;
+    bfcState.ingredients[idx].active = val;
+    bfcSyncToCloud();
+    window.bfcRenderPrices(false);
+    window.bfcRenderBatch();
+    window.bfcRenderCows();
+  };
+
+  window.bfcRenderPrices = function(syncInputs) {
+    var tbody = document.getElementById('bfc-ingredient-body');
+    if (!tbody) return;
+    var sorted = [];
+    for (var s = 0; s < bfcState.ingredients.length; s++) {
+      sorted.push({ item: bfcState.ingredients[s], origIdx: s });
+    }
+    sorted.sort(function(a, b) {
+      var diff = (+b.item.price || 0) - (+a.item.price || 0);
+      return diff !== 0 ? diff : (a.origIdx - b.origIdx);
+    });
+    var html = '';
+    for (var i = 0; i < sorted.length; i++) {
+      var item = sorted[i].item;
+      var origIdx = sorted[i].origIdx;
+      var cls = item.active === 'আছে' ? 'bfc-status-ok' : 'bfc-status-no';
+      html += '<tr>' +
+        '<td class="bfc-left"><b>' + bfcEsc(item.name) + '</b></td>' +
+        '<td class="bfc-center">' + bfcEsc(item.group) + '</td>' +
+        '<td>' + (+item.cp).toFixed(1) + '%</td>' +
+        '<td>' + (+item.cf).toFixed(1) + '%</td>' +
+        '<td>' + (+item.tdn).toFixed(1) + '%</td>' +
+        '<td><input class="bfc-inp" type="number" step="0.5" value="' + (+item.price || 0) + '" oninput="bfcUpdateIngredientPrice(' + origIdx + ', this.value, false)" onchange="bfcUpdateIngredientPrice(' + origIdx + ', this.value, true)" /></td>' +
+        '<td class="bfc-center">' +
+          '<select class="' + cls + '" onchange="bfcUpdateIngredientActive(' + origIdx + ', this.value)">' +
+            '<option value="আছে"' + (item.active === 'আছে' ? ' selected' : '') + '>আছে</option>' +
+            '<option value="নেই"' + (item.active === 'নেই' ? ' selected' : '') + '>নেই</option>' +
+          '</select>' +
+        '</td>' +
+      '</tr>';
+    }
+    tbody.innerHTML = html;
+
+    if (syncInputs !== false) {
+      var setVal = function(id, v) {
+        var el = document.getElementById(id);
+        if (el && document.activeElement !== el) el.value = v;
+      };
+      setVal('bfc-cost-grind', bfcState.making.grind);
+      setVal('bfc-cost-mix', bfcState.making.mix);
+      setVal('bfc-cost-bag', bfcState.making.bag);
+      setVal('bfc-cost-grass', bfcState.extras.grass);
+      setVal('bfc-cost-straw', bfcState.extras.straw);
+      setVal('bfc-cost-mineral', bfcState.extras.mineral);
+      setVal('bfc-cost-salt', bfcState.extras.salt);
+      setVal('bfc-batch-kg', bfcState.batchKg);
+      setVal('bfc-milk-price', bfcState.milkPrice);
+    }
+  };
+
+  window.bfcRenderBatch = function() {
+    var selEl = document.getElementById('bfc-feed-select');
+    var kpiEl = document.getElementById('bfc-batch-kpis');
+    var tbody = document.getElementById('bfc-batch-body');
+    if (!selEl || !kpiEl || !tbody) return;
+
+    var feedIdx = +selEl.value || 0;
+    var f = window.bfcCalculateFormula(feedIdx);
+
+    kpiEl.innerHTML =
+      '<div class="bfc-kpi"><small>মোট মেকিং কষ্ট/কেজি</small><strong>' + f.totalCostPerKg.toFixed(2) + ' টাকা</strong></div>' +
+      '<div class="bfc-kpi"><small>কাঁচামাল খরচ/কেজি</small><strong>' + f.rawCostPerKg.toFixed(2) + ' টাকা</strong></div>' +
+      '<div class="bfc-kpi"><small>প্রোটিন CP (টার্গেট ' + f.targetCp.toFixed(1) + '%)</small><strong>' + f.cp.toFixed(1) + '%</strong></div>' +
+      '<div class="bfc-kpi"><small>ফাইবার CF (টার্গেট ' + f.targetCf.toFixed(1) + '%)</small><strong>' + f.cf.toFixed(1) + '%</strong></div>' +
+      '<div class="bfc-kpi"><small>এনার্জি TDN (টার্গেট ' + f.targetTdn.toFixed(1) + '%)</small><strong>' + f.tdn.toFixed(1) + '%</strong></div>';
+
+    var rowsHtml = '';
+    for (var i = 0; i < f.rows.length; i++) {
+      var r = f.rows[i];
+      rowsHtml += '<tr style="opacity:' + (r.active === 'আছে' ? '1' : '0.45') + '">' +
+        '<td class="bfc-left">' + bfcEsc(r.name) + '</td>' +
+        '<td class="bfc-center">' + bfcEsc(r.group) + '</td>' +
+        '<td>' + (+r.price).toFixed(2) + '</td>' +
+        '<td>' + r.basePct.toFixed(1) + '%</td>' +
+        '<td><b>' + r.finalPct.toFixed(1) + '%</b></td>' +
+        '<td><b>' + r.wt.toFixed(2) + '</b></td>' +
+        '<td>' + r.cost.toFixed(2) + '</td>' +
+      '</tr>';
+    }
+    rowsHtml += '<tr class="bfc-total-row">' +
+      '<td class="bfc-left" colspan="4">মোট (মেকিং চার্জসহ: ' + f.makingPerKg.toFixed(2) + ' টাকা/কেজি)</td>' +
+      '<td>100.0%</td>' +
+      '<td>' + (+bfcState.batchKg || 0).toFixed(2) + '</td>' +
+      '<td>' + f.totalBatchCost.toFixed(2) + '</td>' +
+    '</tr>';
+    tbody.innerHTML = rowsHtml;
+  };
+
+  function bfcGetCowFeedRate(type) {
+    var map = {
+      'কাল্ফ (২০–৯০ দিন)': 0,
+      'হিফার': 1,
+      'ট্রানজিশন গরু': 2,
+      'দুধেল গরু': 3,
+      'শুকনো গরু': 4
+    };
+    var idx = (map[type] !== undefined) ? map[type] : 4;
+    return window.bfcCalculateFormula(idx).totalCostPerKg;
+  }
+
+  function bfcGetCowRation(type, milk) {
+    milk = +milk || 0;
+    if (type === 'দুধেল গরু') return { conc: 1.5 + milk / 2.5, grass: milk >= 20 ? 25 : 20, straw: 4, minSalt: 150 };
+    if (type === 'কাল্ফ (২০–৯০ দিন)') return { conc: 1.25, grass: 2, straw: 1, minSalt: 20 };
+    if (type === 'হিফার') return { conc: 2.5, grass: 15, straw: 3, minSalt: 50 };
+    if (type === 'ট্রানজিশন গরু') return { conc: 3.5, grass: 18, straw: 3.5, minSalt: 60 };
+    return { conc: 2.0, grass: 15, straw: 4, minSalt: 40 };
+  }
+
+  window.bfcUpdateCow = function(idx, field, val) {
+    if (!bfcState.cows[idx]) return;
+    if (field === 'milk') bfcState.cows[idx].milk = +val || 0;
+    else bfcState.cows[idx][field] = val;
+    bfcSyncToCloud();
+    window.bfcRenderCows();
+  };
+
+  window.bfcRenderCows = function() {
+    var tbody = document.getElementById('bfc-cow-body');
+    var kpiEl = document.getElementById('bfc-cow-kpis');
+    if (!tbody || !kpiEl) return;
+
+    var totMilk = 0, totConc = 0, totCost = 0, totRev = 0;
+    var types = ['দুধেল গরু', 'কাল্ফ (২০–৯০ দিন)', 'হিফার', 'ট্রানজিশন গরু', 'শুকনো গরু'];
+    var html = '';
+
+    for (var i = 0; i < bfcState.cows.length; i++) {
+      var cow = bfcState.cows[i];
+      var r = bfcGetCowRation(cow.type, cow.milk);
+      var rate = bfcGetCowFeedRate(cow.type);
+      var cost = (r.conc * rate)
+        + (r.grass * (+bfcState.extras.grass || 0))
+        + (r.straw * (+bfcState.extras.straw || 0))
+        + ((r.minSalt / 1000) * (((+bfcState.extras.mineral || 0) + (+bfcState.extras.salt || 0)) / 2));
+      var rev = cow.type === 'দুধেল গরু' ? (+cow.milk || 0) * (+bfcState.milkPrice || 0) : 0;
+      var profit = rev - cost;
+
+      totMilk += cow.type === 'দুধেল গরু' ? (+cow.milk || 0) : 0;
+      totConc += r.conc;
+      totCost += cost;
+      totRev += rev;
+
+      var opts = '';
+      for (var t = 0; t < types.length; t++) {
+        opts += '<option value="' + types[t] + '"' + (cow.type === types[t] ? ' selected' : '') + '>' + types[t] + '</option>';
+      }
+
+      html += '<tr>' +
+        '<td class="bfc-left"><input class="bfc-inp bfc-left" type="text" value="' + bfcEsc(cow.name) + '" onchange="bfcUpdateCow(' + i + ', \'name\', this.value)" /></td>' +
+        '<td class="bfc-center"><select class="bfc-sel bfc-left" onchange="bfcUpdateCow(' + i + ', \'type\', this.value)">' + opts + '</select></td>' +
+        '<td><input class="bfc-inp" type="number" step="0.5" value="' + (+cow.milk || 0) + '" onchange="bfcUpdateCow(' + i + ', \'milk\', this.value)" /></td>' +
+        '<td><b>' + r.conc.toFixed(2) + '</b></td>' +
+        '<td>' + r.grass.toFixed(1) + '</td>' +
+        '<td>' + r.straw.toFixed(1) + '</td>' +
+        '<td>' + r.minSalt + '</td>' +
+        '<td><b>' + cost.toFixed(2) + '</b></td>' +
+        '<td>' + rev.toFixed(2) + '</td>' +
+        '<td style="color:' + (profit >= 0 ? '#166534' : '#991b1b') + ';"><b>' + profit.toFixed(2) + '</b></td>' +
+        '<td class="bfc-center"><button type="button" class="bfc-btn-del" onclick="bfcRemoveCow(' + i + ')">✕</button></td>' +
+      '</tr>';
+    }
+    tbody.innerHTML = html;
+
+    var netP = totRev - totCost;
+    kpiEl.innerHTML =
+      '<div class="bfc-kpi"><small>মোট গরু</small><strong>' + bfcState.cows.length + ' টি</strong></div>' +
+      '<div class="bfc-kpi"><small>দৈনিক মোট দুধ</small><strong>' + totMilk.toFixed(1) + ' কেজি</strong></div>' +
+      '<div class="bfc-kpi"><small>দৈনিক দানা ফিড</small><strong>' + totConc.toFixed(2) + ' কেজি</strong></div>' +
+      '<div class="bfc-kpi"><small>দৈনিক খাদ্য খরচ</small><strong>' + totCost.toFixed(2) + ' টাকা</strong></div>' +
+      '<div class="bfc-kpi"><small>দৈনিক লাভ/ক্ষতি</small><strong style="color:' + (netP >= 0 ? '#166534' : '#991b1b') + ';">' + netP.toFixed(2) + ' টাকা</strong></div>';
+  };
+
+  window.bfcAddCow = function() {
+    var num = bfcState.cows.length + 1;
+    bfcState.cows.push({ name: 'গরু-' + (num < 10 ? '0' + num : num), type: 'দুধেল গরু', milk: 20 });
+    bfcSyncToCloud();
+    window.bfcRenderCows();
+  };
+
+  window.bfcRemoveCow = function(idx) {
+    bfcState.cows.splice(idx, 1);
+    bfcSyncToCloud();
+    window.bfcRenderCows();
+  };
+
+  window.bfcImportFarmCows = function() {
+    if (!window.farmStore || !window.farmStore.cattle) {
+      if (typeof showAppToast === 'function') showAppToast('ফার্মের কোনো গরু পাওয়া যায়নি!');
+      return;
+    }
+    var existingMap = {};
+    for (var i = 0; i < bfcState.cows.length; i++) {
+      existingMap[String(bfcState.cows[i].name || '').trim().toLowerCase()] = true;
+    }
+    var added = 0;
+    for (var k in window.farmStore.cattle) {
+      var c = window.farmStore.cattle[k];
+      if (!c || !c.tag) continue;
+      var stLow = String(c.status || '').toLowerCase();
+      if (stLow === 'sold' || stLow === 'dead') continue;
+      var tagKey = String(c.tag).trim().toLowerCase();
+      if (existingMap[tagKey]) continue;
+      var bfcType = 'দুধেল গরু';
+      if (stLow.indexOf('calf') !== -1) bfcType = 'কাল্ফ (২০–৯০ দিন)';
+      else if (stLow.indexOf('heifer') !== -1) bfcType = 'হিফার';
+      else if (stLow.indexOf('preg') !== -1) bfcType = 'ট্রানজিশন গরু';
+      else if (stLow.indexOf('dry') !== -1) bfcType = 'শুকনো গরু';
+      var estMilk = +c.dailyMilk || +c.estMilk || (bfcType === 'দুধেল গরু' ? 12 : 0);
+      bfcState.cows.push({ name: String(c.tag).trim(), type: bfcType, milk: estMilk });
+      existingMap[tagKey] = true;
+      added++;
+    }
+    if (added > 0) {
+      bfcSyncToCloud();
+      window.bfcRenderCows();
+      if (typeof showAppToast === 'function') showAppToast('✅ ফার্ম থেকে ' + added + 'টি গরু যোগ করা হয়েছে!');
+    } else {
+      if (typeof showAppToast === 'function') showAppToast('সব সক্রিয় গরু ইতিমধ্যেই তালিকায় রয়েছে!');
+    }
+  };
+
+  window.bfcSaveFromInputs = function() {
+    var getN = function(id, fallback) {
+      var el = document.getElementById(id);
+      return el ? (+el.value || 0) : fallback;
+    };
+    bfcState.making.grind = getN('bfc-cost-grind', bfcState.making.grind);
+    bfcState.making.mix = getN('bfc-cost-mix', bfcState.making.mix);
+    bfcState.making.bag = getN('bfc-cost-bag', bfcState.making.bag);
+    bfcState.extras.grass = getN('bfc-cost-grass', bfcState.extras.grass);
+    bfcState.extras.straw = getN('bfc-cost-straw', bfcState.extras.straw);
+    bfcState.extras.mineral = getN('bfc-cost-mineral', bfcState.extras.mineral);
+    bfcState.extras.salt = getN('bfc-cost-salt', bfcState.extras.salt);
+    bfcState.batchKg = getN('bfc-batch-kg', bfcState.batchKg) || 100;
+    bfcState.milkPrice = getN('bfc-milk-price', bfcState.milkPrice);
+
+    bfcSyncToCloud();
+    window.bfcRenderBatch();
+    window.bfcRenderCows();
+  };
+
+  window.bfcExportBatch = function(type) {
+    var selEl = document.getElementById('bfc-feed-select');
+    var feedIdx = selEl ? (+selEl.value || 0) : 3;
+    var feedLabel = BFC_FEED_NAMES[feedIdx] || 'Balanced_Feed';
+    var f = window.bfcCalculateFormula(feedIdx);
+    var batchKg = (+bfcState.batchKg || 100);
+    var fileName = 'Balanced_Feed_Batch_' + batchKg + 'kg';
+
+    if (type === 'csv') {
+      var csv = '\uFEFF"Nanda Dairy And Agro - সুষম গো-খাদ্য ব্যাচ ফর্মুলা"\n';
+      csv += '"ফিডের ধরন","' + feedLabel + '","ব্যাচ ওজন (কেজি)","' + batchKg + '"\n';
+      csv += '"মোট খরচ/কেজি","' + f.totalCostPerKg.toFixed(2) + '","CP (%)","' + f.cp.toFixed(1) + '","CF (%)","' + f.cf.toFixed(1) + '","TDN (%)","' + f.tdn.toFixed(1) + '"\n\n';
+      csv += '"উপাদানের নাম","গ্রুপ","অবস্থা","দর (টাকা)","মূল (%)","অটো (%)","ব্যাচ ওজন (কেজি)","ব্যাচ খরচ (টাকা)"\n';
+      for (var i = 0; i < f.rows.length; i++) {
+        var r = f.rows[i];
+        csv += '"' + r.name + '","' + r.group + '","' + r.active + '",' + r.price.toFixed(2) + ',' + r.basePct.toFixed(1) + ',' + r.finalPct.toFixed(1) + ',' + r.wt.toFixed(2) + ',' + r.cost.toFixed(2) + '\n';
+      }
+      csv += '"মোট (মেকিং চার্জসহ: ' + f.makingPerKg.toFixed(2) + ' টাকা/কেজি)","","","","","100.0",' + batchKg.toFixed(2) + ',' + f.totalBatchCost.toFixed(2) + '\n';
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else if (type === 'txt') {
+      var txt = '=== Nanda Dairy And Agro - সুষম গো-খাদ্য ব্যাচ ক্যালকুলেটর ===\n';
+      txt += 'ফিড: ' + feedLabel + ' | ব্যাচ: ' + batchKg + ' কেজি\n';
+      txt += 'মোট খরচ/কেজি: ' + f.totalCostPerKg.toFixed(2) + ' টাকা | কাঁচামাল/কেজি: ' + f.rawCostPerKg.toFixed(2) + ' টাকা\n';
+      txt += 'CP: ' + f.cp.toFixed(1) + '% | CF: ' + f.cf.toFixed(1) + '% | TDN: ' + f.tdn.toFixed(1) + '%\n';
+      txt += '---------------------------------------------------------\n';
+      for (var j = 0; j < f.rows.length; j++) {
+        var r2 = f.rows[j];
+        txt += r2.name + ' (' + r2.group + ', ' + r2.active + ') -> ' + r2.finalPct.toFixed(1) + '% | ' + r2.wt.toFixed(2) + ' kg | ' + r2.cost.toFixed(2) + ' টাকা\n';
+      }
+      txt += '---------------------------------------------------------\n';
+      txt += 'মোট ব্যাচ খরচ (মেকিং চার্জসহ): ' + f.totalBatchCost.toFixed(2) + ' টাকা\n';
+      var tBlob = new Blob(['\uFEFF' + txt], { type: 'text/plain;charset=utf-8;' });
+      var a2 = document.createElement('a'); a2.href = URL.createObjectURL(tBlob); a2.download = fileName + '.txt'; document.body.appendChild(a2); a2.click(); document.body.removeChild(a2);
+    } else if (type === 'doc') {
+      var rowsH = '';
+      for (var k = 0; k < f.rows.length; k++) {
+        var r3 = f.rows[k];
+        rowsH += '<tr><td>' + bfcEsc(r3.name) + '</td><td>' + bfcEsc(r3.group) + '</td><td>' + bfcEsc(r3.active) + '</td><td>' + r3.price.toFixed(2) + '</td><td>' + r3.basePct.toFixed(1) + '%</td><td><b>' + r3.finalPct.toFixed(1) + '%</b></td><td><b>' + r3.wt.toFixed(2) + '</b></td><td>' + r3.cost.toFixed(2) + '</td></tr>';
+      }
+      var docHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Segoe UI,sans-serif;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:6px;} th{background:#1b4332;color:#fff;}</style></head><body>' +
+        '<h2>Nanda Dairy And Agro - সুষম গো-খাদ্য ব্যাচ ফর্মুলা</h2>' +
+        '<p><b>ফিড:</b> ' + bfcEsc(feedLabel) + ' | <b>ব্যাচ ওজন:</b> ' + batchKg + ' কেজি | <b>মোট খরচ/কেজি:</b> ' + f.totalCostPerKg.toFixed(2) + ' টাকা</p>' +
+        '<p><b>CP:</b> ' + f.cp.toFixed(1) + '% | <b>CF:</b> ' + f.cf.toFixed(1) + '% | <b>TDN:</b> ' + f.tdn.toFixed(1) + '%</p>' +
+        '<table><thead><tr><th>উপাদান</th><th>গ্রুপ</th><th>অবস্থা</th><th>দর</th><th>মূল %</th><th>অটো %</th><th>ওজন (কেজি)</th><th>খরচ (টাকা)</th></tr></thead><tbody>' + rowsH +
+        '<tr style="background:#e0f2fe;font-weight:bold;"><td colspan="5">মোট (মেকিং চার্জসহ: ' + f.makingPerKg.toFixed(2) + ' টাকা/কেজি)</td><td>100.0%</td><td>' + batchKg.toFixed(2) + '</td><td>' + f.totalBatchCost.toFixed(2) + '</td></tr></tbody></table></body></html>';
+      var dBlob = new Blob(['\uFEFF' + docHtml], { type: 'application/msword;charset=utf-8;' });
+      var a3 = document.createElement('a'); a3.href = URL.createObjectURL(dBlob); a3.download = fileName + '.doc'; document.body.appendChild(a3); a3.click(); document.body.removeChild(a3);
+    }
+  };
+
+  window.bfcExportCows = function(type) {
+    var fileName = 'Cow_Feed_Milk_Profit_Calc';
+    var totMilk = 0, totConc = 0, totCost = 0, totRev = 0;
+    var list = [];
+    for (var i = 0; i < bfcState.cows.length; i++) {
+      var cow = bfcState.cows[i];
+      var r = bfcGetCowRation(cow.type, cow.milk);
+      var rate = bfcGetCowFeedRate(cow.type);
+      var cost = (r.conc * rate) + (r.grass * (+bfcState.extras.grass || 0)) + (r.straw * (+bfcState.extras.straw || 0)) + ((r.minSalt / 1000) * (((+bfcState.extras.mineral || 0) + (+bfcState.extras.salt || 0)) / 2));
+      var rev = cow.type === 'দুধেল গরু' ? (+cow.milk || 0) * (+bfcState.milkPrice || 0) : 0;
+      var profit = rev - cost;
+      totMilk += cow.type === 'দুধেল গরু' ? (+cow.milk || 0) : 0;
+      totConc += r.conc; totCost += cost; totRev += rev;
+      list.push({ cow: cow, r: r, cost: cost, rev: rev, profit: profit });
+    }
+
+    if (type === 'csv') {
+      var csv = '\uFEFF"গরুর নাম/ট্যাগ","ধরন","দুধ (কেজি)","দানা (কেজি)","ঘাস (কেজি)","খড় (কেজি)","মিনারেল+লবণ (গ্রা.)","দৈনিক খরচ (টাকা)","আয় (টাকা)","লাভ/ক্ষতি (টাকা)"\n';
+      for (var j = 0; j < list.length; j++) {
+        var x = list[j];
+        csv += '"' + x.cow.name + '","' + x.cow.type + '",' + (+x.cow.milk || 0) + ',' + x.r.conc.toFixed(2) + ',' + x.r.grass.toFixed(1) + ',' + x.r.straw.toFixed(1) + ',' + x.r.minSalt + ',' + x.cost.toFixed(2) + ',' + x.rev.toFixed(2) + ',' + x.profit.toFixed(2) + '\n';
+      }
+      csv += '"মোট (' + list.length + 'টি গরু)","",' + totMilk.toFixed(1) + ',' + totConc.toFixed(2) + ',"","","",' + totCost.toFixed(2) + ',' + totRev.toFixed(2) + ',' + (totRev - totCost).toFixed(2) + '\n';
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName + '.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else if (type === 'txt') {
+      var txt = '=== Nanda Dairy And Agro - প্রতি গরুর খাদ্য ও দুধের হিসাব ===\n';
+      txt += 'মোট গরু: ' + list.length + ' টি | মোট দুধ: ' + totMilk.toFixed(1) + ' কেজি | মোট খরচ: ' + totCost.toFixed(2) + ' টাকা | লাভ/ক্ষতি: ' + (totRev - totCost).toFixed(2) + ' টাকা\n\n';
+      for (var k = 0; k < list.length; k++) {
+        var y = list[k];
+        txt += y.cow.name + ' (' + y.cow.type + ') | দুধ: ' + (+y.cow.milk || 0) + ' kg | দানা: ' + y.r.conc.toFixed(2) + ' kg | খরচ: ' + y.cost.toFixed(2) + ' | আয়: ' + y.rev.toFixed(2) + ' | লাভ/ক্ষতি: ' + y.profit.toFixed(2) + '\n';
+      }
+      var tBlob = new Blob(['\uFEFF' + txt], { type: 'text/plain;charset=utf-8;' });
+      var a2 = document.createElement('a'); a2.href = URL.createObjectURL(tBlob); a2.download = fileName + '.txt'; document.body.appendChild(a2); a2.click(); document.body.removeChild(a2);
+    } else if (type === 'doc') {
+      var rH = '';
+      for (var m = 0; m < list.length; m++) {
+        var z = list[m];
+        rH += '<tr><td>' + bfcEsc(z.cow.name) + '</td><td>' + bfcEsc(z.cow.type) + '</td><td>' + (+z.cow.milk || 0) + '</td><td>' + z.r.conc.toFixed(2) + '</td><td>' + z.r.grass.toFixed(1) + '</td><td>' + z.r.straw.toFixed(1) + '</td><td>' + z.r.minSalt + '</td><td>' + z.cost.toFixed(2) + '</td><td>' + z.rev.toFixed(2) + '</td><td><b>' + z.profit.toFixed(2) + '</b></td></tr>';
+      }
+      var docHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Segoe UI,sans-serif;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:6px;} th{background:#1b4332;color:#fff;}</style></head><body>' +
+        '<h2>Nanda Dairy And Agro - প্রতি গরুর খাদ্য ও দুধের হিসাব</h2>' +
+        '<p><b>মোট গরু:</b> ' + list.length + ' টি | <b>মোট দুধ:</b> ' + totMilk.toFixed(1) + ' কেজি | <b>দৈনিক খরচ:</b> ' + totCost.toFixed(2) + ' টাকা | <b>দৈনিক লাভ/ক্ষতি:</b> ' + (totRev - totCost).toFixed(2) + ' টাকা</p>' +
+        '<table><thead><tr><th>গরু/ট্যাগ</th><th>ধরন</th><th>দুধ</th><th>দানা</th><th>ঘাস</th><th>খড়</th><th>মিনারেল+লবণ</th><th>খরচ</th><th>আয়</th><th>লাভ/ক্ষতি</th></tr></thead><tbody>' + rH + '</tbody></table></body></html>';
+      var dBlob = new Blob(['\uFEFF' + docHtml], { type: 'application/msword;charset=utf-8;' });
+      var a3 = document.createElement('a'); a3.href = URL.createObjectURL(dBlob); a3.download = fileName + '.doc'; document.body.appendChild(a3); a3.click(); document.body.removeChild(a3);
+    }
+  };
+
+  function bfcRenderAll(syncInputs) {
+    window.bfcRenderPrices(syncInputs);
+    window.bfcRenderBatch();
+    window.bfcRenderCows();
+  }
+
+  window.initBalancedFeedCalc = function() {
+    if (!document.getElementById('bfcScopedStyle')) {
+      var st = document.createElement('style');
+      st.id = 'bfcScopedStyle';
+      st.textContent = "\n    /* === সুষম গো-খাদ্য ও খামার খরচ ক্যালকুলেটর (Balanced Feed Calculator - Scoped) === */\n    #bfcCard .bfc-hdr { background: linear-gradient(135deg, #1b4332, #2d6a4f); color: #fff; padding: 14px 16px; border-radius: 10px; margin-bottom: 12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }\n    #bfcCard .bfc-hdr h3 { margin: 0; font-size: 16px; color: #fff; }\n    #bfcCard .bfc-hdr p { margin: 4px 0 0; font-size: 12px; opacity: .92; color: #e8f5e9; }\n    #bfcCard .bfc-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }\n    #bfcCard .bfc-tab-btn { flex: 1; min-width: 125px; padding: 9px 10px; border: 1px solid #c8d8ce; background: #fff; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12.5px; color: #1b4332; transition: 0.15s; }\n    #bfcCard .bfc-tab-btn.active { background: #2d6a4f; color: #fff; border-color: #2d6a4f; }\n    #bfcCard .bfc-panel { display: block; }\n    #bfcCard .bfc-panel.bfc-hidden { display: none; }\n    #bfcCard .bfc-note { font-size: 12px; background: #fef9c3; color: #713f12; padding: 8px 10px; border-radius: 6px; border: 1px solid #fde047; margin-bottom: 10px; }\n    #bfcCard .bfc-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; }\n    #bfcCard .bfc-field { display: flex; flex-direction: column; gap: 4px; min-width: 135px; flex: 1; max-width: 220px; }\n    #bfcCard .bfc-field label { font-size: 11.5px; font-weight: 700; color: #1b4332; }\n    #bfcCard .bfc-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }\n    #bfcCard table.bfc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 620px; }\n    #bfcCard table.bfc-table th, #bfcCard table.bfc-table td { border: 1px solid #d1dbd5; padding: 6px 8px; text-align: right; }\n    #bfcCard table.bfc-table th { background: #1b4332; color: #fff; font-weight: 600; white-space: nowrap; }\n    #bfcCard table.bfc-table th.bfc-left, #bfcCard table.bfc-table td.bfc-left { text-align: left; }\n    #bfcCard table.bfc-table th.bfc-center, #bfcCard table.bfc-table td.bfc-center { text-align: center; }\n    #bfcCard table.bfc-table tr:nth-child(even) td { background: #f8fbf9; }\n    #bfcCard table.bfc-table tr.bfc-total-row td { background: #e0f2fe !important; font-weight: 700; color: #0c4a6e; }\n    #bfcCard input.bfc-inp, #bfcCard select.bfc-sel { width: 100%; padding: 5px 7px; border: 1px solid #d97706; background: #fff8db; border-radius: 5px; font-weight: 600; font-size: 12.5px; text-align: right; color: #1f2937; }\n    #bfcCard input.bfc-inp.bfc-left, #bfcCard select.bfc-sel.bfc-left { text-align: left; }\n    #bfcCard select.bfc-status-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; text-align: center; font-weight: 700; border-radius: 5px; padding: 5px 6px; width: 100%; }\n    #bfcCard select.bfc-status-no { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; text-align: center; font-weight: 700; border-radius: 5px; padding: 5px 6px; width: 100%; }\n    #bfcCard .bfc-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 12px; }\n    #bfcCard .bfc-kpi { background: #e8f5e9; border: 1px solid #b7dfc0; border-radius: 8px; padding: 9px 10px; text-align: center; }\n    #bfcCard .bfc-kpi small { display: block; font-size: 11px; color: #374151; margin-bottom: 3px; }\n    #bfcCard .bfc-kpi strong { font-size: 15px; color: #1b4332; }\n    #bfcCard .bfc-btn-del { background: #b91c1c; color: #fff; border: none; padding: 4px 8px; border-radius: 5px; font-size: 12px; cursor: pointer; font-weight: 700; }\n";
+      document.head.appendChild(st);
+    }
+    var tabFeed = document.getElementById('tab-feed');
+    if (tabFeed && !document.getElementById('bfcJumpBtn')) {
+      var bulkBtn = tabFeed.querySelector('button[onclick*="openBulkFeedModal"]');
+      if (bulkBtn && bulkBtn.parentNode) {
+        var jBtn = document.createElement('button');
+        jBtn.id = 'bfcJumpBtn';
+        jBtn.type = 'button';
+        jBtn.className = 'btn';
+        jBtn.style.cssText = 'background:#1b4332; color:#fff;';
+        jBtn.textContent = '🧮 সুষম গো-খাদ্য ক্যালকুলেটর';
+        jBtn.onclick = function() { window.bfcScrollToCalc(); };
+        bulkBtn.parentNode.appendChild(jBtn);
+      }
+    }
+    if (tabFeed && !document.getElementById('bfcCard')) {
+      var wrap = document.createElement('div');
+      wrap.innerHTML = "\n        <!-- নতুন ফিচার: সুষম গো-খাদ্য ও খামার খরচ ক্যালকুলেটর -->\n        <div class=\"card\" id=\"bfcCard\">\n          <div class=\"bfc-hdr\">\n            <div>\n              <h3>🧮 সুষম গো-খাদ্য ও খামার খরচ ক্যালকুলেটর</h3>\n              <p>বাজারদর পরিবর্তন, আছে/নেই অটো-ব্যালান্সিং, মেকিং কষ্ট ও প্রতি গরুর আলাদা দুধের হিসাব</p>\n            </div>\n          </div>\n\n          <div class=\"bfc-tabs\">\n            <button type=\"button\" class=\"bfc-tab-btn active\" id=\"bfc-tbtn-prices\" onclick=\"bfcOpenTab('prices', this)\">১. বাজারদর ও আছে/নেই</button>\n            <button type=\"button\" class=\"bfc-tab-btn\" id=\"bfc-tbtn-batch\" onclick=\"bfcOpenTab('batch', this)\">২. অটো ব্যাচ ক্যালকুলেটর</button>\n            <button type=\"button\" class=\"bfc-tab-btn\" id=\"bfc-tbtn-cows\" onclick=\"bfcOpenTab('cows', this)\">৩. প্রতি গরুর হিসাব ও দুধ</button>\n          </div>\n\n          <!-- BFC TAB 1: PRICES & TOGGLE -->\n          <div id=\"bfc-panel-prices\" class=\"bfc-panel\">\n            <h3 style=\"font-size:14px; color:#1b4332; margin:0 0 8px;\">কাঁচামালের বাজারদর ও পুষ্টিমান (২২টি উপাদান)</h3>\n            <div class=\"bfc-table-wrap\">\n              <table class=\"bfc-table\">\n                <thead>\n                  <tr>\n                    <th class=\"bfc-left\">উপাদানের নাম</th>\n                    <th class=\"bfc-center\">পুষ্টি-গ্রুপ</th>\n                    <th>CP (%)</th>\n                    <th>CF (%)</th>\n                    <th>TDN (%)</th>\n                    <th>দর (টাকা/কেজি)</th>\n                    <th class=\"bfc-center\">অবস্থা</th>\n                  </tr>\n                </thead>\n                <tbody id=\"bfc-ingredient-body\"></tbody>\n              </table>\n            </div>\n\n            <h3 style=\"font-size:14px; color:#1b4332; margin:16px 0 8px;\">মেকিং চার্জ (টাকা/কেজি) ও অন্যান্য উপাদান</h3>\n            <div class=\"bfc-controls\">\n              <div class=\"bfc-field\"><label>ভাঙানো চার্জ</label><input class=\"bfc-inp\" type=\"number\" step=\"0.1\" id=\"bfc-cost-grind\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>মিক্সিং ও লেবার</label><input class=\"bfc-inp\" type=\"number\" step=\"0.1\" id=\"bfc-cost-mix\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>বস্তা ও পরিবহন</label><input class=\"bfc-inp\" type=\"number\" step=\"0.1\" id=\"bfc-cost-bag\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>সবুজ ঘাস (টাকা/কেজি)</label><input class=\"bfc-inp\" type=\"number\" step=\"0.1\" id=\"bfc-cost-grass\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>শুকনো খড় (টাকা/কেজি)</label><input class=\"bfc-inp\" type=\"number\" step=\"0.1\" id=\"bfc-cost-straw\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>মিনারেল (টাকা/কেজি)</label><input class=\"bfc-inp\" type=\"number\" step=\"1\" id=\"bfc-cost-mineral\" oninput=\"bfcSaveFromInputs()\" /></div>\n              <div class=\"bfc-field\"><label>লবণ (টাকা/কেজি)</label><input class=\"bfc-inp\" type=\"number\" step=\"1\" id=\"bfc-cost-salt\" oninput=\"bfcSaveFromInputs()\" /></div>\n            </div>\n          </div>\n\n          <!-- BFC TAB 2: AUTO-REBALANCING BATCH CALCULATOR -->\n          <div id=\"bfc-panel-batch\" class=\"bfc-panel bfc-hidden\">\n            <div class=\"bfc-controls\" style=\"justify-content:space-between;\">\n              <div style=\"display:flex; flex-wrap:wrap; gap:10px; flex:1;\">\n                <div class=\"bfc-field\" style=\"max-width:170px;\">\n                  <label>কত কেজি মিক্স করবেন?</label>\n                  <input class=\"bfc-inp\" type=\"number\" min=\"1\" step=\"1\" id=\"bfc-batch-kg\" oninput=\"bfcSaveFromInputs()\" />\n                </div>\n                <div class=\"bfc-field\" style=\"min-width:260px; max-width:430px;\">\n                  <label>কোন ফিড দেখবেন?</label>\n                  <select class=\"bfc-sel bfc-left\" id=\"bfc-feed-select\" onchange=\"bfcRenderBatch()\">\n                    <option value=\"0\">১. কাল্ফ স্টার্টার (২০–৯০ দিন পর্যন্ত)</option>\n                    <option value=\"1\">২. হিফার ফীড (৯০ দিন– বাচ্চা দেওয়ার ১ মাস আগে পর্যন্ত)</option>\n                    <option value=\"2\">৩. ট্রানজিশন ফীড বাচ্চা দেওয়ার (২০–২৫ দিন আগে থেকে)</option>\n                    <option value=\"3\" selected>৪. দুধেল গরুর ফীড (২৫+ কেজি দুধ দেয় যে গরু)</option>\n                    <option value=\"4\">৫. কমন ফীড (সবার জন্য)</option>\n                  </select>\n                </div>\n              </div>\n              <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">\n                <button type=\"button\" class=\"action-btn\" style=\"background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportBatch('csv')\">📥 Excel (CSV)</button>\n                <button type=\"button\" class=\"action-btn\" style=\"background:#2b579a; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportBatch('doc')\">📥 Word</button>\n                <button type=\"button\" class=\"action-btn\" style=\"background:#424242; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportBatch('txt')\">📥 Text</button>\n              </div>\n            </div>\n\n            <div class=\"bfc-kpi-grid\" id=\"bfc-batch-kpis\"></div>\n\n            <div class=\"bfc-table-wrap\">\n              <table class=\"bfc-table\">\n                <thead>\n                  <tr>\n                    <th class=\"bfc-left\">উপাদানের নাম</th>\n                    <th class=\"bfc-center\">গ্রুপ</th>\n                    <th>দর (টাকা)</th>\n                    <th>মূল (%)</th>\n                    <th>অটো (%)</th>\n                    <th>ব্যাচ ওজন (কেজি)</th>\n                    <th>ব্যাচ খরচ (টাকা)</th>\n                  </tr>\n                </thead>\n                <tbody id=\"bfc-batch-body\"></tbody>\n              </table>\n            </div>\n          </div>\n\n          <!-- BFC TAB 3: INDIVIDUAL COW & MILK RECORD -->\n          <div id=\"bfc-panel-cows\" class=\"bfc-panel bfc-hidden\">\n            <div class=\"bfc-controls\" style=\"justify-content:space-between;\">\n              <div style=\"display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;\">\n                <div class=\"bfc-field\" style=\"max-width:190px;\">\n                  <label>দুধের বিক্রয়মূল্য (টাকা/কেজি)</label>\n                  <input class=\"bfc-inp\" type=\"number\" step=\"0.5\" id=\"bfc-milk-price\" oninput=\"bfcSaveFromInputs()\" />\n                </div>\n                <button type=\"button\" class=\"btn\" style=\"padding:7px 12px; font-size:12.5px;\" onclick=\"bfcAddCow()\">+ নতুন গরু যোগ করুন</button>\n                <button type=\"button\" class=\"btn btn-info\" style=\"padding:7px 12px; font-size:12.5px;\" onclick=\"bfcImportFarmCows()\">🐄 ফার্মের গরু লোড করুন</button>\n              </div>\n              <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">\n                <button type=\"button\" class=\"action-btn\" style=\"background:#1d6f42; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportCows('csv')\">📥 Excel (CSV)</button>\n                <button type=\"button\" class=\"action-btn\" style=\"background:#2b579a; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportCows('doc')\">📥 Word</button>\n                <button type=\"button\" class=\"action-btn\" style=\"background:#424242; color:white; padding:6px 10px; border-radius:6px;\" onclick=\"bfcExportCows('txt')\">📥 Text</button>\n              </div>\n            </div>\n\n            <div class=\"bfc-kpi-grid\" id=\"bfc-cow-kpis\"></div>\n\n            <div class=\"bfc-table-wrap\">\n              <table class=\"bfc-table\">\n                <thead>\n                  <tr>\n                    <th class=\"bfc-left\">গরুর নাম / ট্যাগ</th>\n                    <th class=\"bfc-center\">ধরন</th>\n                    <th>দুধ (কেজি)</th>\n                    <th>দানা (কেজি)</th>\n                    <th>ঘাস (কেজি)</th>\n                    <th>খড় (কেজি)</th>\n                    <th>মিনারেল+লবণ (গ্রা.)</th>\n                    <th>দৈনিক খরচ (টাকা)</th>\n                    <th>আয় (টাকা)</th>\n                    <th>লাভ/ক্ষতি (টাকা)</th>\n                    <th class=\"bfc-center\">মুছুন</th>\n                  </tr>\n                </thead>\n                <tbody id=\"bfc-cow-body\"></tbody>\n              </table>\n            </div>\n          </div>\n        </div>\n";
+      while (wrap.firstChild) tabFeed.appendChild(wrap.firstChild);
+    }
+    bfcRenderAll(true);
+    bfcBindFirebase();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', window.initBalancedFeedCalc);
+  } else {
+    setTimeout(window.initBalancedFeedCalc, 80);
   }
 })();
