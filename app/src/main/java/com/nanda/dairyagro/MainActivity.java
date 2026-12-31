@@ -16,6 +16,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.DownloadListener;
@@ -390,6 +393,36 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 showToast("❌ ডাউনলোড ব্যর্থ: " + e.getMessage());
             }
+        }
+
+        @JavascriptInterface
+        public void printPage(final String jobName) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                        if (printManager == null) {
+                            showToast("❌ এই ফোনে প্রিন্ট সার্ভিস পাওয়া যায়নি");
+                            return;
+                        }
+                        String title = (jobName != null && !jobName.trim().isEmpty())
+                                ? jobName.trim()
+                                : "Nanda Dairy And Agro";
+                        PrintDocumentAdapter adapter;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            adapter = webView.createPrintDocumentAdapter(title);
+                        } else {
+                            @SuppressWarnings("deprecation")
+                            PrintDocumentAdapter legacy = webView.createPrintDocumentAdapter();
+                            adapter = legacy;
+                        }
+                        printManager.print(title, adapter, new PrintAttributes.Builder().build());
+                    } catch (Exception e) {
+                        showToast("❌ প্রিন্ট ব্যর্থ: " + e.getMessage());
+                    }
+                }
+            });
         }
     }
 
