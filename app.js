@@ -1108,10 +1108,25 @@
               type: 'dryoff',
               key: dbk,
               tag: dbr.tag,
-              title: '🥛 Dry-off রিমাইন্ডার (দুধ দোয়ানো বন্ধ করুন)',
-              subtitle: 'সম্ভাব্য বাচ্চা প্রসবের আর ' + dDiff + ' দিন বাকি। গাভীকে Dry অবস্থায় নেওয়ার সময় হয়েছে।',
+              title: '🥛 ড্রাই-অফ (Dry-Off) রিমাইন্ডার: দুধ ছাড়ানোর সময় হয়েছে',
+              subtitle: 'সম্ভাব্য বাচ্চা প্রসবের আর ' + dDiff + ' দিন বাকি। প্রসবের ৬০ দিন আগে গাভীর দুধ ছাড়িয়ে Dry অবস্থায় নিন।',
               dueDate: dExp,
               diffDays: 1
+            });
+          }
+        }
+
+        if (dExp && !dbr.actCalvingDate && dSt !== 'calved' && dSt !== 'failed' && !dbr.transitionAlertResolved) {
+          var tDiff = getDaysDifferenceFromToday(dExp);
+          if (tDiff !== null && tDiff >= 0 && tDiff <= 21) {
+            alerts.push({
+              type: 'transition_feed',
+              key: dbk,
+              tag: dbr.tag,
+              title: '🌾 ট্রানজিশন ফীড (Transition Feed) শুরু করুন',
+              subtitle: 'সম্ভাব্য বাচ্চা প্রসবের আর ' + tDiff + ' দিন বাকি। প্রসবের ২১ দিন আগে ট্রানজিশন ফীড শুরু করুন।',
+              dueDate: dExp,
+              diffDays: 0
             });
           }
         }
@@ -1196,6 +1211,10 @@
         } else if (al.type === 'dryoff') {
           actionButtons =
             '<button class="action-btn" style="background:#0288d1; color:white; padding:6px 12px;" onclick="completeDryOffAlert(\'' + al.key + '\', \'' + encodeURIComponent(al.tag) + '\')">✔ Dry-off সম্পন্ন</button>';
+        } else if (al.type === 'transition_feed') {
+          actionButtons =
+            '<button class="action-btn" style="background:#2e7d32; color:white; padding:6px 12px;" onclick="completeTransitionAlert(\'' + al.key + '\', \'' + encodeURIComponent(al.tag) + '\')">✔ ফীড শুরু হয়েছে</button>' +
+            '<button class="action-btn btn-info" style="padding:6px 10px;" onclick="switchTab(\'feed\', document.querySelectorAll(\'nav button\')[9])">🌾 ফীড ক্যালকুলেটর</button>';
         } else if (al.type === 'heatcheck') {
           actionButtons =
             '<button class="action-btn" style="background:#2e7d32; color:white; padding:6px 10px;" onclick="resolveHeatCheck(\'' + al.key + '\', \'Pregnant\')">✔ গর্ভবতী</button>' +
@@ -1334,23 +1353,40 @@
 
     window.pendingCalvingAction = null;
 
-    window.openCalvingActionModal = function(source, key, encTag) {
+    window.openCalvingActionModal = function(source, key, encTag, optActDate, optSire) {
       var tag = decodeURIComponent(encTag);
-      window.pendingCalvingAction = { source: source, key: key, tag: tag };
-      var todayISO = new Date().toISOString().split('T')[0];
+      var brRec = (source === 'breeding' && farmStore.breeding && farmStore.breeding[key]) ? farmStore.breeding[key] : null;
+      var motherCow = findCattleByTag(tag);
+      var decodedOptSire = optSire ? decodeURIComponent(optSire) : ''; var resolvedSire = decodedOptSire || (brRec && brRec.semenId) || (motherCow && motherCow.sire) || '';
+      var resolvedBreed = (motherCow && motherCow.breed) ? motherCow.breed : '';
+      if (!resolvedBreed && resolvedSire && farmStore.semen) {
+        var sLow = resolvedSire.trim().toLowerCase();
+        for (var sk in farmStore.semen) {
+          var sm = farmStore.semen[sk];
+          if (sm && ((sm.batch || '').trim().toLowerCase() === sLow || (sm.bullName || '').trim().toLowerCase() === sLow)) {
+            resolvedBreed = sm.breed || '';
+            break;
+          }
+        }
+      }
+      window.pendingCalvingAction = { source: source, key: key, tag: tag, sire: resolvedSire, breed: resolvedBreed };
+      var todayISO = optActDate || (brRec && brRec.actCalvingDate) || new Date().toISOString().split('T')[0];
       if (getEl('calvingActualDateInput')) getEl('calvingActualDateInput').value = todayISO;
-      if (getEl('calvingNoteInput')) getEl('calvingNoteInput').value = '';
+      if (getEl('calvingNoteInput')) getEl('calvingNoteInput').value = (brRec && brRec.note) ? brRec.note : '';
       if (getEl('calvingAutoCalfCheck')) getEl('calvingAutoCalfCheck').checked = true;
       if (getEl('calvingCalfFields')) getEl('calvingCalfFields').style.display = 'grid';
       if (getEl('calvingCalfTag')) getEl('calvingCalfTag').value = tag + '-C1';
       if (getEl('calvingCalfWeight')) getEl('calvingCalfWeight').value = '25';
-      var motherCow = findCattleByTag(tag);
       if (motherCow && getEl('calvingCalfGen')) {
         var nextGenMap = { 'F1': 'F2', 'F2': 'F3', 'F3': 'F4+', 'F4+': 'F4+', 'Pure/100%': 'Pure/100%' };
         getEl('calvingCalfGen').value = nextGenMap[motherCow.generation] || 'F1';
       }
       if (getEl('calvingModalDesc')) {
-        getEl('calvingModalDesc').innerHTML = 'গাভী <strong>Tag: ' + tag + '</strong>-এর বাচ্চা প্রসব সম্পন্ন হলে নিচের তথ্যটি নিশ্চিত করুন। এটি সেভ করলে গাভীর স্ট্যাটাস <strong>Milking</strong>-এ আপডেট হবে এবং নতুন বাছুর অটোমেটিক Cattle Register-এ যুক্ত হবে।';
+        getEl('calvingModalDesc').innerHTML =
+          'গাভী <strong>Tag: ' + tag + '</strong>-এর বাচ্চা প্রসব সম্পন্ন হলে নিচের তথ্যটি নিশ্চিত করুন। এটি সেভ করলে গাভীর স্ট্যাটাস <strong>Milking</strong>-এ আপডেট হবে এবং নতুন বাছুর অটোমেটিক Cattle তালিকায় যুক্ত হবে।' +
+          '<div style="margin-top:8px; background:#e8f5e9; border:1px solid #c8e6c9; border-radius:8px; padding:7px 10px; font-size:12px; color:#1b5e20;">' +
+            '<strong>মা (Dam):</strong> ' + tag + ' &nbsp;|&nbsp; <strong>বাবা/সিমেন (Sire):</strong> ' + (resolvedSire || '-') + ' &nbsp;|&nbsp; <strong>ব্রিড:</strong> ' + (resolvedBreed || '-') +
+          '</div>';
       }
       if (getEl('calvingActionModal')) getEl('calvingActionModal').style.display = 'flex';
     };
@@ -1368,7 +1404,7 @@
       var k = window.pendingCalvingAction.key;
       var tag = window.pendingCalvingAction.tag;
 
-      var sireVal = '';
+      var sireVal = window.pendingCalvingAction.sire || '';
       if (src === 'breeding' && farmStore.breeding[k]) {
         var br = farmStore.breeding[k];
         sireVal = br.semenId || '';
@@ -1418,7 +1454,7 @@
         var calfGen = getEl('calvingCalfGen') ? getEl('calvingCalfGen').value : 'F1';
         var calfData = {
           tag: calfTag,
-          breed: motherCow ? (motherCow.breed || '') : '',
+          breed: (motherCow && motherCow.breed) ? motherCow.breed : (window.pendingCalvingAction.breed || ''),
           breedType: calfGender,
           generation: calfGen,
           dob: actDate,
@@ -1432,8 +1468,14 @@
         };
         if (db) {
           db.ref('cattle').push(calfData);
+          if (src === 'breeding' && k) {
+            db.ref('breeding/' + k).update({ calfRegistered: true });
+          }
         } else {
           farmStore.cattle['local_' + Date.now()] = calfData;
+          if (src === 'breeding' && farmStore.breeding[k]) {
+            farmStore.breeding[k].calfRegistered = true;
+          }
         }
         calfCreated = true;
       }
@@ -1454,6 +1496,18 @@
         farmStore.breeding[brKey].dryAlertResolved = true;
       }
       showAppToast('গাভী ' + tag + ' কে Dry অবস্থায় আপডেট করা হয়েছে।');
+      renderDashboardAlerts();
+    };
+
+    window.completeTransitionAlert = function(brKey, encTag) {
+      var tag = decodeURIComponent(encTag);
+      if (db) {
+        db.ref('breeding/' + brKey).update({ transitionAlertResolved: true });
+      }
+      if (farmStore.breeding && farmStore.breeding[brKey]) {
+        farmStore.breeding[brKey].transitionAlertResolved = true;
+      }
+      showAppToast('গাভী ' + tag + '-এর ট্রানজিশন ফীড অ্যালার্ট সম্পন্ন হিসেবে চিহ্নিত হয়েছে।');
       renderDashboardAlerts();
     };
 
@@ -1991,7 +2045,7 @@
           db.ref('customers').once('value', function(custSnap) {
             custSnap.forEach(function(cNode) {
               var cust = cNode.val();
-              if (cust && cust.name && Number(cust.demand) > 0) {
+              if (cust && cust.name && Number(cust.demand) > 0 && !cust.deliveryPaused) {
                 var cName = cust.name.trim();
                 var cKey = cName.toLowerCase();
                 
@@ -3984,8 +4038,9 @@
         var stat = String(d.status || 'Pending').trim();
         
         if (stat.toLowerCase().includes('pending') || stat === 'Pending' || stat === '' || !d.status) {
-          pendingCount++;
           var custObj = findCustomerByName(custName);
+          if (custObj && custObj.deliveryPaused) continue;
+          pendingCount++;
           var custArea = d.area || (custObj ? custObj.area : '') || '';
           var custShift = d.shift || (custObj ? custObj.shift : '') || 'Morning';
           if (custArea) uniqueAreas[custArea] = true;
@@ -4046,11 +4101,19 @@
 
       filtered.sort(function(a, b) { return b.latestTime - a.latestTime; });
 
+      var pausedCustNames = [];
+      for (var pck in farmStore.customers) {
+        var pcu = farmStore.customers[pck];
+        if (pcu && pcu.deliveryPaused && pcu.name) pausedCustNames.push(pcu.name);
+      }
       var sumEl = getEl('orderChecklistSummary');
       if (sumEl) {
         var filtCount = 0, filtAmt = 0;
         filtered.forEach(function(it) { filtCount += it.entries.length; filtAmt += it.totalAmount; });
-        sumEl.innerHTML = '<span>🛵 ডেলিভারি বাকি: <strong>' + filtCount + ' টি অর্ডার</strong> (' + filtered.length + ' জন গ্রাহক)</span><span>মোট সম্ভাব্য বিল: <strong>₹ ' + filtAmt.toLocaleString() + '</strong></span>';
+        var pausedHtml = pausedCustNames.length > 0
+          ? '<span style="background:#fff3e0; color:#e65100; border:1px solid #ffb74d; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700;">⏸️ ছুটিতে/Pause: ' + pausedCustNames.length + ' জন (' + pausedCustNames.slice(0, 3).join(', ') + (pausedCustNames.length > 3 ? '...' : '') + ')</span>'
+          : '';
+        sumEl.innerHTML = '<span>🛵 ডেলিভারি বাকি: <strong>' + filtCount + ' টি অর্ডার</strong> (' + filtered.length + ' জন গ্রাহক)</span>' + pausedHtml + '<span>মোট সম্ভাব্য বিল: <strong>₹ ' + filtAmt.toLocaleString() + '</strong></span>';
       }
 
       if (filtered.length === 0) {
@@ -4769,9 +4832,19 @@
           vendor: data.company || ''
         });
       }
+      var shouldOpenCalfPopup = (data.status === 'Calved') && !(eBrKey && farmStore.breeding && farmStore.breeding[eBrKey] && farmStore.breeding[eBrKey].calfRegistered);
+      var savedBrId = brId || eBrKey || '';
+      var savedTag = tag;
+      var savedActDt = data.actCalvingDate || '';
+      var savedSem = semId || '';
       showAppToast('Breeding রেকর্ড ও খরচ সফলভাবে সেভ হয়েছে!');
       if (getEl('brInbreedingWarningBox')) getEl('brInbreedingWarningBox').innerHTML = '';
       cancelBreedingEdit();
+      if (shouldOpenCalfPopup && typeof openCalvingActionModal === 'function') {
+        setTimeout(function() {
+          openCalvingActionModal('breeding', savedBrId, encodeURIComponent(savedTag), savedActDt, savedSem);
+        }, 150);
+      }
     }
 
     var eVacKey = null;
@@ -8045,6 +8118,23 @@
       showAppToast(section.toUpperCase() + ' (' + ds.periodLabel + ') CSV ফাইল ডাউনলোড হয়েছে!');
     };
 
+    window.toggleCustomerPause = function(cKey) {
+      if (!cKey || !farmStore.customers || !farmStore.customers[cKey]) return;
+      var cust = farmStore.customers[cKey];
+      var nextState = !cust.deliveryPaused;
+      cust.deliveryPaused = nextState;
+      if (db) {
+        db.ref('customers/' + cKey).update({ deliveryPaused: nextState });
+      }
+      if (nextState) {
+        showAppToast('⏸️ ' + (cust.name || 'গ্রাহক') + '-এর ডেলিভারি সাময়িকভাবে বন্ধ (Pause) করা হয়েছে।');
+      } else {
+        showAppToast('▶️ ' + (cust.name || 'গ্রাহক') + '-এর ডেলিভারি পুনরায় চালু করা হয়েছে!');
+        if (typeof checkAndGenerateDailyOrders === 'function') checkAndGenerateDailyOrders();
+      }
+      renderOrdersTable();
+    };
+
     window.listenAllData = function() {
       if (!db) return;
       checkAndGenerateDailyOrders();
@@ -8061,7 +8151,7 @@
         snap.forEach(function(c) {
           count++; var d = c.val(), k = c.key; farmStore.breeding[k] = d;
           var badgeClass = d.status === 'Pregnant' ? 'badge-success' : (d.status === 'Failed' ? 'badge-danger' : 'badge-warning');
-          if (body) body.innerHTML += '<tr><td><strong>' + (d.tag || '-') + '</strong></td><td>' + formatDateBR(d.aiDate) + '</td><td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td><td>' + (d.semenId || '-') + '</td><td>' + (d.company || '-') + '</td><td>₹ ' + (d.aiCost || 0) + '</td><td>' + formatDateBR(d.pdDate) + '</td><td><span class="badge ' + badgeClass + '">' + (d.status || 'Pending') + '</span></td><td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td><td>' + formatDateBR(d.actCalvingDate) + '</td><td>' + (d.note || '-') + '</td><td><button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button></td></tr>';
+          if (body) body.innerHTML += '<tr><td><strong>' + (d.tag || '-') + '</strong></td><td>' + formatDateBR(d.aiDate) + '</td><td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td><td>' + (d.semenId || '-') + '</td><td>' + (d.company || '-') + '</td><td>₹ ' + (d.aiCost || 0) + '</td><td>' + formatDateBR(d.pdDate) + '</td><td><span class="badge ' + badgeClass + '">' + (d.status || 'Pending') + '</span></td><td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td><td>' + formatDateBR(d.actCalvingDate) + '</td><td>' + (d.note || '-') + '</td><td>' + ((d.status === 'Calved' && !d.calfRegistered) ? '<button class="action-btn" style="background:#2e7d32; color:white;" onclick="openCalvingActionModal(\'breeding\',\'' + k + '\',\'' + encodeURIComponent(d.tag || '') + '\',\'' + (d.actCalvingDate || '') + '\',\'' + encodeURIComponent(d.semenId || '') + '\')">🐮 বাছুর যোগ</button>' : '') + '<button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button></td></tr>';
         });
         if (getEl('breedingNoData')) getEl('breedingNoData').style.display = count === 0 ? 'block' : 'none';
         renderSemenTable();
@@ -8097,7 +8187,11 @@
           if (d.area && !areaSet[d.area]) { areaSet[d.area] = true; areaOpt += '<option value="' + d.area + '">'; }
           var waBadge = (d.whatsappOpt === 'blocked') ? '<br><span class="badge badge-danger" style="font-size:10px;">🔕 WA বন্ধ</span>' : '<br><span class="badge badge-success" style="font-size:10px;">💬 WA চালু</span>';
           var rateDisplay = (Number(d.milkRate) > 0) ? '<br><small style="color:#1b5e20; font-weight:700;">₹ ' + d.milkRate + '/L</small>' : '<br><small style="color:#777;">₹ 50/L (Default)</small>';
-          if (body) body.innerHTML += '<tr><td><strong>' + (d.name || '-') + '</strong></td><td>' + (d.phone || '-') + waBadge + '</td><td>' + (d.area ? '<span class="badge badge-warning">' + d.area + '</span>' : '-') + '</td><td>' + (d.addr || '-') + '</td><td>' + (d.demand || 0) + ' L' + rateDisplay + '</td><td>₹ ' + (d.openingDue || 0) + '</td><td><span style="font-size:11px; background:#e3f2fd; padding:2px 6px;">' + (d.type || 'Retail') + '</span> / <span style="font-size:11px; color:#1b5e20;">' + (d.shift || 'Morning') + '</span></td><td><button class="action-btn btn-info" onclick="editCustomer(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'customers\',\'' + k + '\')">Delete</button></td></tr>';
+          var pauseBadge = d.deliveryPaused ? '<br><span class="badge" style="background:#fff3e0; color:#e65100; border:1px solid #ffb74d; font-size:10px;">⏸️ ডেলিভারি Pause (ছুটি)</span>' : '';
+          var pauseBtn = d.deliveryPaused
+            ? '<button class="action-btn" style="background:#2e7d32; color:white;" onclick="toggleCustomerPause(\'' + k + '\')">▶️ চালু করুন</button>'
+            : '<button class="action-btn btn-warning" onclick="toggleCustomerPause(\'' + k + '\')">⏸️ Pause</button>';
+          if (body) body.innerHTML += '<tr style="' + (d.deliveryPaused ? 'background:#fff8e1;' : '') + '"><td><strong>' + (d.name || '-') + '</strong>' + pauseBadge + '</td><td>' + (d.phone || '-') + waBadge + '</td><td>' + (d.area ? '<span class="badge badge-warning">' + d.area + '</span>' : '-') + '</td><td>' + (d.addr || '-') + '</td><td>' + (d.demand || 0) + ' L' + rateDisplay + '</td><td>₹ ' + (d.openingDue || 0) + '</td><td><span style="font-size:11px; background:#e3f2fd; padding:2px 6px;">' + (d.type || 'Retail') + '</span> / <span style="font-size:11px; color:#1b5e20;">' + (d.shift || 'Morning') + '</span></td><td>' + pauseBtn + '<button class="action-btn btn-info" onclick="editCustomer(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'customers\',\'' + k + '\')">Delete</button></td></tr>';
         });
         if (getEl('customerNameList')) getEl('customerNameList').innerHTML = nameOpt;
         if (getEl('customerAreaList')) getEl('customerAreaList').innerHTML = areaOpt;
