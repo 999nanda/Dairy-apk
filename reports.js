@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Nanda Dairy & Agro - Enterprise Farm ERP (reports.js)
+   Nanda Dairy And Agro - Enterprise Farm ERP (reports.js)
    📈 Reports মডিউল: ফিল্টার, ব্যালেন্স শিট, সিমেন স্ট্র, চার্ট, ROI ও এক্সপোর্ট
    ========================================================================== */
 
@@ -412,6 +412,7 @@
   window.showProfitLossStatement = function () {
     var r = getReportPeriodData();
     document.body.setAttribute("data-print", "invoice");
+    if (typeof setInvoiceWhatsAppPayload === "function") setInvoiceWhatsAppPayload(null);
     getEl("invMainDocTitle").innerText = "লাভ-ক্ষতি ও পারফরম্যান্স রিপোর্ট / P&L STATEMENT (" + r.label + ")";
 
     var sRows = Object.keys(r.salesByItem).map(function (k) {
@@ -481,7 +482,7 @@
       aTxt.click();
       document.body.removeChild(aTxt);
     } else if (format === "doc") {
-      var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy & Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
+      var h = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Farm Report</title></head><body><h2 style='color:#1b5e20;'>Nanda Dairy And Agro - Analytics & P&L Report (" + r.label + ")</h2><table border='1' style='border-collapse:collapse; width:100%; font-family:sans-serif; font-size:12px;'>";
       exportData.forEach(function (row, idx) {
         h += "<tr>" + row.map(function (cell) {
           return idx === 0 ? "<th style='padding:6px; background:#e8f5e9;'>" + cell + "</th>" : "<td style='padding:6px;'>" + cell + "</td>";
