@@ -864,15 +864,3 @@
 
     #bfcCard .bfc-btn-del { background: #b91c1c; color: #fff; border: none; padding: 4px 8px; border-radius: 5px; font-size: 12px; cursor: pointer; font-weight: 700; }
 
-
-
-@page{margin:12mm;} body{margin:0; font-family:Segoe UI,sans-serif;} table{page-break-inside:auto;} tr{page-break-inside:avoid;}
-
-
-
-body{font-family:Segoe UI,sans-serif;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:6px;} th{background:#1b4332;color:#fff;}
-
-
-
-body{font-family:Segoe UI,sans-serif;} table{width:100%;border-collapse:collapse;font-size:12px;} th,td{border:1px solid #333;padding:6px;} th{background:#1b4332;color:#fff;}
-
