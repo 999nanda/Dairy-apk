@@ -8146,14 +8146,142 @@
         renderDashboardAlerts();
       });
       db.ref('milk').on('value', function(snap) { farmStore.milk = {}; snap.forEach(function(c){ farmStore.milk[c.key] = c.val(); }); renderGroupedMilkTable(); renderCattleTable(); renderAllCharts(); renderDashboardSummary(); renderReportsSummary(); });
-      db.ref('breeding').on('value', function(snap) {
-        farmStore.breeding = {}; var body = getEl('breedingTableBody'); if (body) body.innerHTML = ''; var count = 0;
-        snap.forEach(function(c) {
-          count++; var d = c.val(), k = c.key; farmStore.breeding[k] = d;
-          var badgeClass = d.status === 'Pregnant' ? 'badge-success' : (d.status === 'Failed' ? 'badge-danger' : 'badge-warning');
-          if (body) body.innerHTML += '<tr><td><strong>' + (d.tag || '-') + '</strong></td><td>' + formatDateBR(d.aiDate) + '</td><td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td><td>' + (d.semenId || '-') + '</td><td>' + (d.company || '-') + '</td><td>₹ ' + (d.aiCost || 0) + '</td><td>' + formatDateBR(d.pdDate) + '</td><td><span class="badge ' + badgeClass + '">' + (d.status || 'Pending') + '</span></td><td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td><td>' + formatDateBR(d.actCalvingDate) + '</td><td>' + (d.note || '-') + '</td><td>' + ((d.status === 'Calved' && !d.calfRegistered) ? '<button class="action-btn" style="background:#2e7d32; color:white;" onclick="openCalvingActionModal(\'breeding\',\'' + k + '\',\'' + encodeURIComponent(d.tag || '') + '\',\'' + (d.actCalvingDate || '') + '\',\'' + encodeURIComponent(d.semenId || '') + '\')">🐮 বাছুর যোগ</button>' : '') + '<button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button></td></tr>';
+      window.toggleSubBreeding = function(subId, btnEl) {
+        var row = document.getElementById(subId);
+        if (!row) return;
+        var count = (btnEl && btnEl.getAttribute('data-count')) || '';
+        if (!count && btnEl) {
+          var m = btnEl.innerText.match(/\d+/);
+          count = m ? m[0] : '';
+        }
+        if (row.style.display === 'none') {
+          row.style.display = 'table-row';
+          if (btnEl) {
+            btnEl.innerText = 'সংকুচিত করুন ▲';
+            btnEl.style.background = '#ffebee';
+            btnEl.style.color = '#c62828';
+          }
+        } else {
+          row.style.display = 'none';
+          if (btnEl) {
+            btnEl.innerText = 'বিস্তারিত (' + count + ') ▼';
+            btnEl.style.background = '#0288d1';
+            btnEl.style.color = 'white';
+          }
+        }
+      };
+
+      function renderBreedingTable() {
+        var body = getEl('breedingTableBody');
+        if (!body) return;
+        var groups = {};
+        var totalCount = 0;
+        for (var k in farmStore.breeding) {
+          var d = farmStore.breeding[k];
+          if (!d) continue;
+          totalCount++;
+          var rawTag = (d.tag || 'অজানা').trim();
+          var gKey = rawTag.toUpperCase();
+          if (!groups[gKey]) {
+            groups[gKey] = { tag: rawTag, records: [], totalCost: 0 };
+          }
+          groups[gKey].records.push({ key: k, data: d });
+          groups[gKey].totalCost += Number(d.aiCost) || 0;
+        }
+        if (getEl('breedingNoData')) getEl('breedingNoData').style.display = totalCount === 0 ? 'block' : 'none';
+        if (totalCount === 0) {
+          body.innerHTML = '';
+          return;
+        }
+
+        var groupList = Object.keys(groups).map(function(gk) {
+          var g = groups[gk];
+          g.records.sort(function(a, b) {
+            var da = (a.data.aiDate || '');
+            var db2 = (b.data.aiDate || '');
+            if (db2 !== da) return db2.localeCompare(da);
+            return b.key.localeCompare(a.key);
+          });
+          return g;
         });
-        if (getEl('breedingNoData')) getEl('breedingNoData').style.display = count === 0 ? 'block' : 'none';
+
+        groupList.sort(function(a, b) {
+          var da = (a.records[0] && a.records[0].data.aiDate) || '';
+          var db2 = (b.records[0] && b.records[0].data.aiDate) || '';
+          return db2.localeCompare(da);
+        });
+
+        var html = '';
+        groupList.forEach(function(g, idx) {
+          var latest = g.records[0].data;
+          var latestKey = g.records[0].key;
+          var subId = 'br-sub-' + idx;
+          var recCount = g.records.length;
+          var st = latest.status || 'Pending';
+          var badgeClass = (st === 'Pregnant' || st === 'Calved') ? 'badge-success' : (st === 'Failed' ? 'badge-danger' : 'badge-warning');
+          var calvInfo = '';
+          if (latest.actCalvingDate) {
+            calvInfo = '<br><small style="color:#1b5e20;">প্রসব: ' + formatDateBR(latest.actCalvingDate) + '</small>';
+          } else if (latest.expCalvingDate || latest.calvingDate) {
+            calvInfo = '<br><small style="color:#555;">সম্ভাব্য: ' + formatDateBR(latest.expCalvingDate || latest.calvingDate) + '</small>';
+          }
+          var pendingCalfRec = g.records.find(function(r) { return r.data.status === 'Calved' && !r.data.calfRegistered; });
+          var quickCalfBtn = pendingCalfRec
+            ? '<button class="action-btn" style="background:#2e7d32; color:white; padding:4px 8px; font-size:11px; margin-right:4px;" onclick="event.stopPropagation(); openCalvingActionModal(\'breeding\',\'' + pendingCalfRec.key + '\',\'' + encodeURIComponent(pendingCalfRec.data.tag || '') + '\',\'' + (pendingCalfRec.data.actCalvingDate || '') + '\',\'' + encodeURIComponent(pendingCalfRec.data.semenId || '') + '\')">🐮 বাছুর যোগ</button>'
+            : '';
+
+          html += '<tr style="background:#fff; cursor:pointer;" onclick="toggleSubBreeding(\'' + subId + '\', document.getElementById(\'br-btn-' + idx + '\'))">' +
+            '<td><strong>🐄 ' + g.tag + '</strong></td>' +
+            '<td>' + formatDateBR(latest.aiDate) + '</td>' +
+            '<td><strong>' + (latest.semenId || '-') + '</strong>' + (latest.company ? '<br><small style="color:#666;">' + latest.company + '</small>' : '') + '</td>' +
+            '<td><span class="badge" style="background:#e3f2fd; color:#0d47a1;">' + recCount + ' বার AI</span><br><small style="color:#e65100; font-weight:700;">₹ ' + Math.round(g.totalCost).toLocaleString() + '</small></td>' +
+            '<td><span class="badge ' + badgeClass + '">' + st + '</span>' + calvInfo + '</td>' +
+            '<td style="white-space:nowrap;">' + quickCalfBtn + '<button class="action-btn btn-info" id="br-btn-' + idx + '" data-count="' + recCount + '" onclick="event.stopPropagation(); toggleSubBreeding(\'' + subId + '\', this)" style="padding:5px 10px; font-size:11.5px; margin:0;">বিস্তারিত (' + recCount + ') ▼</button></td>' +
+            '</tr>';
+
+          var subRows = '';
+          g.records.forEach(function(item) {
+            var k = item.key, d = item.data;
+            var bc = (d.status === 'Pregnant' || d.status === 'Calved') ? 'badge-success' : (d.status === 'Failed' ? 'badge-danger' : 'badge-warning');
+            subRows += '<tr>' +
+              '<td>' + formatDateBR(d.aiDate) + '</td>' +
+              '<td><span class="badge badge-warning">' + (d.heatSigns || '-') + '</span></td>' +
+              '<td>' + (d.semenId || '-') + '</td>' +
+              '<td>' + (d.company || '-') + '</td>' +
+              '<td>₹ ' + (d.aiCost || 0) + '</td>' +
+              '<td>' + formatDateBR(d.pdDate) + '</td>' +
+              '<td><span class="badge ' + bc + '">' + (d.status || 'Pending') + '</span></td>' +
+              '<td>' + formatDateBR(d.expCalvingDate || d.calvingDate) + '</td>' +
+              '<td>' + formatDateBR(d.actCalvingDate) + '</td>' +
+              '<td>' + (d.note || '-') + '</td>' +
+              '<td style="white-space:nowrap;">' +
+                ((d.status === 'Calved' && !d.calfRegistered) ? '<button class="action-btn" style="background:#2e7d32; color:white;" onclick="openCalvingActionModal(\'breeding\',\'' + k + '\',\'' + encodeURIComponent(d.tag || '') + '\',\'' + (d.actCalvingDate || '') + '\',\'' + encodeURIComponent(d.semenId || '') + '\')">🐮 বাছুর যোগ</button>' : '') +
+                '<button class="action-btn btn-info" onclick="editBreeding(\'' + k + '\')">Edit</button>' +
+                '<button class="action-btn btn-danger" onclick="deleteRecord(\'breeding\',\'' + k + '\')">Delete</button>' +
+              '</td>' +
+              '</tr>';
+          });
+
+          html += '<tr id="' + subId + '" style="display:none; background:#f8faf9;">' +
+            '<td colspan="6" style="padding:10px 12px; border-left:4px solid #1b5e20;">' +
+              '<div style="font-size:12.5px; font-weight:700; color:#1b5e20; margin-bottom:8px;">🧬 ' + g.tag + ' — সম্পূর্ণ প্রজনন ইতিহাস (' + recCount + 'টি রেকর্ড)</div>' +
+              '<div class="table-container" style="margin:0;">' +
+                '<table style="font-size:12px; background:#fff;">' +
+                  '<thead><tr style="background:#e8f5e9;"><th>AI Date</th><th>Heat Signs</th><th>Semen/Bull</th><th>Company</th><th>AI Cost</th><th>Pregnancy Test</th><th>Result</th><th>Exp. Calving</th><th>Actual Calving</th><th>Note</th><th>Action</th></tr></thead>' +
+                  '<tbody>' + subRows + '</tbody>' +
+                '</table>' +
+              '</div>' +
+            '</td></tr>';
+        });
+        body.innerHTML = html;
+      }
+
+      db.ref('breeding').on('value', function(snap) {
+        farmStore.breeding = {};
+        snap.forEach(function(c) {
+          farmStore.breeding[c.key] = c.val();
+        });
+        renderBreedingTable();
         renderSemenTable();
         renderDashboardAlerts();
       });
