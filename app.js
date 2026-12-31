@@ -1949,6 +1949,7 @@
     window.printSpecificModal = function(target) {
       document.body.setAttribute('data-print', target);
       var origTitle = document.title;
+      var jobTitle = "Nanda_Dairy_And_Agro_" + (target || "Document");
       document.title = "Nanda Dairy And Agro";
       var restoreAfterPrint = function() {
         document.title = origTitle;
@@ -1956,6 +1957,62 @@
       };
       window.addEventListener('afterprint', restoreAfterPrint);
       setTimeout(function() {
+        // 1. Android APK native PrintManager (Print / Save as PDF)
+        if (window.AndroidDownloader && typeof window.AndroidDownloader.printPage === 'function') {
+          try {
+            window.AndroidDownloader.printPage(jobTitle);
+            setTimeout(restoreAfterPrint, 1500);
+            return;
+          } catch (e) {}
+        }
+        // 2. Fallback for older Android WebView APKs without printPage(): save clean PDF via html2pdf
+        var isWebView = !!(window.AndroidDownloader || /; wv\)/i.test(navigator.userAgent || ''));
+        if (isWebView && typeof window.html2pdf === 'function') {
+          var areaId = target === 'invoice' ? 'invoicePrintArea'
+            : (target === 'ledger' ? 'ledgerPrintArea'
+            : (target === 'passport' ? 'passportPrintArea' : ''));
+          var targetEl = areaId ? document.getElementById(areaId) : null;
+          if (targetEl) {
+            if (typeof showAppToast === 'function') showAppToast('📄 PDF তৈরি হচ্ছে...');
+            try {
+              var clone = targetEl.cloneNode(true);
+              clone.querySelectorAll('.no-print').forEach(function(n) { n.remove(); });
+              var wrap = document.createElement('div');
+              wrap.style.width = '760px';
+              wrap.style.padding = '16px';
+              wrap.style.background = '#ffffff';
+              wrap.style.position = 'fixed';
+              wrap.style.left = '-9999px';
+              wrap.style.top = '0';
+              wrap.appendChild(clone);
+              document.body.appendChild(wrap);
+              window.html2pdf().set({
+                margin: 8,
+                filename: jobTitle + '.pdf',
+                image: { type: 'jpeg', quality: 0.96 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+              }).from(wrap).outputPdf('blob').then(function(pdfBlob) {
+                document.body.removeChild(wrap);
+                var url = URL.createObjectURL(pdfBlob);
+                var a = document.createElement('a');
+                a.href = url;
+                a.download = jobTitle + '.pdf';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+                restoreAfterPrint();
+              }).catch(function() {
+                if (wrap.parentNode) document.body.removeChild(wrap);
+                window.print();
+                restoreAfterPrint();
+              });
+              return;
+            } catch (err) {}
+          }
+        }
+        // 3. Desktop / Mobile Browser standard print
         window.print();
       }, 120);
     };
@@ -4386,11 +4443,409 @@
       showAppToast(selectedTags.length + ' টি গরুতে রেশন সফলভাবে সেভ হয়েছে!');
     };
 
+    window._ledgerState = {
+      custName: '',
+      cPhone: '',
+      cArea: '',
+      cAddr: '',
+      opDue: 0,
+      allEventsAsc: [],
+      allTimeBill: 0,
+      allTimePaid: 0,
+      allTimeDue: 0,
+      year: 'all',
+      month: 'all',
+      specificDate: ''
+    };
+
+    var _ledgerMonthNamesBn = {
+      '01': 'জানুয়ারি', '02': 'ফেব্রুয়ারি', '03': 'মার্চ', '04': 'এপ্রিল',
+      '05': 'মে', '06': 'জুন', '07': 'জুলাই', '08': 'আগস্ট',
+      '09': 'সেপ্টেম্বর', '10': 'অক্টোবর', '11': 'নভেম্বর', '12': 'ডিসেম্বর'
+    };
+    var _ledgerMonthShort = [
+      { m: 'all', label: 'সব মাস' },
+      { m: '01', label: 'Jan' }, { m: '02', label: 'Feb' }, { m: '03', label: 'Mar' },
+      { m: '04', label: 'Apr' }, { m: '05', label: 'May' }, { m: '06', label: 'Jun' },
+      { m: '07', label: 'Jul' }, { m: '08', label: 'Aug' }, { m: '09', label: 'Sep' },
+      { m: '10', label: 'Oct' }, { m: '11', label: 'Nov' }, { m: '12', label: 'Dec' }
+    ];
+
+    function _renderLedgerEventRow(ev, custName) {
+      if (ev.isOpening) {
+        return '<tr style="background:#fff9c4;"><td>' + ev.date + '</td><td><strong>' + ev.desc + '</strong></td><td>₹ ' + ev.bill + '</td><td>₹ 0</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showLedgerEntryInvoice(\'' + encodeURIComponent(custName) + '\', \'' + encodeURIComponent(ev.date) + '\', \'' + encodeURIComponent(ev.desc) + '\', ' + ev.bill + ', 0, ' + ev.cumDue + ', \'\')">📄 Invoice</button></td></tr>';
+      } else if (ev.isSale) {
+        return '<tr><td>' + ev.date + '</td><td><strong>' + ev.desc + '</strong></td><td>₹ ' + ev.bill + '</td><td style="color:green; font-weight:600;">₹ ' + ev.paid + '</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showInvoice(\'' + ev.saleKey + '\', ' + ev.cumDue + ')">📄 Invoice</button></td></tr>';
+      }
+      return '<tr style="background:#f9fdfa;"><td>' + ev.date + '</td><td><strong style="color:#1b5e20;">' + ev.desc + '</strong></td><td>₹ 0</td><td style="color:green; font-weight:700;">₹ ' + ev.paid + '</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showLedgerEntryInvoice(\'' + encodeURIComponent(custName) + '\', \'' + encodeURIComponent(ev.date) + '\', \'' + encodeURIComponent(ev.desc) + '\', 0, ' + ev.paid + ', ' + ev.cumDue + ', \'' + (ev.saleKey || '') + '\')">📄 Invoice</button></td></tr>';
+    }
+
+    function _getFilteredLedgerContext() {
+      var st = window._ledgerState;
+      var asc = st.allEventsAsc || [];
+      var yr = st.year || 'all';
+      var mn = st.month || 'all';
+      var spDate = (st.specificDate || '').trim();
+
+      var filteredAsc = [];
+      var prevDue = 0;
+      var periodLabel = 'সব লেনদেন (All Time)';
+      var isFiltered = false;
+
+      if (spDate) {
+        isFiltered = true;
+        periodLabel = 'তারিখ: ' + formatDateBR(spDate);
+        asc.forEach(function(ev) {
+          if (ev.isoDate && ev.isoDate < spDate) {
+            prevDue = ev.cumDue;
+          } else if (ev.isOpening) {
+            prevDue = ev.cumDue;
+          } else if (ev.isoDate === spDate) {
+            filteredAsc.push(ev);
+          }
+        });
+      } else if (yr !== 'all' && mn !== 'all') {
+        isFiltered = true;
+        var targetYM = yr + '-' + mn;
+        periodLabel = (_ledgerMonthNamesBn[mn] || mn) + ' ' + yr;
+        asc.forEach(function(ev) {
+          if (ev.isOpening) {
+            prevDue = ev.cumDue;
+          } else if (ev.monthKey && ev.monthKey < targetYM) {
+            prevDue = ev.cumDue;
+          } else if (ev.monthKey === targetYM) {
+            filteredAsc.push(ev);
+          }
+        });
+      } else if (yr !== 'all') {
+        isFiltered = true;
+        periodLabel = 'বছর: ' + yr + ' (সব মাস)';
+        asc.forEach(function(ev) {
+          if (ev.isOpening) {
+            prevDue = ev.cumDue;
+          } else if (ev.isoDate && ev.isoDate.substring(0, 4) < yr) {
+            prevDue = ev.cumDue;
+          } else if (ev.isoDate && ev.isoDate.substring(0, 4) === yr) {
+            filteredAsc.push(ev);
+          }
+        });
+      } else if (mn !== 'all') {
+        isFiltered = true;
+        var curYr = String(new Date().getFullYear());
+        var targetYM2 = curYr + '-' + mn;
+        periodLabel = (_ledgerMonthNamesBn[mn] || mn) + ' ' + curYr;
+        asc.forEach(function(ev) {
+          if (ev.isOpening) {
+            prevDue = ev.cumDue;
+          } else if (ev.monthKey && ev.monthKey < targetYM2) {
+            prevDue = ev.cumDue;
+          } else if (ev.monthKey === targetYM2) {
+            filteredAsc.push(ev);
+          }
+        });
+      } else {
+        filteredAsc = asc.slice();
+        prevDue = 0;
+      }
+
+      var periodBill = 0, periodPaid = 0;
+      filteredAsc.forEach(function(ev) {
+        periodBill += Number(ev.bill) || 0;
+        periodPaid += Number(ev.paid) || 0;
+      });
+      var closingDue = filteredAsc.length > 0
+        ? filteredAsc[filteredAsc.length - 1].cumDue
+        : (isFiltered ? prevDue : st.allTimeDue);
+
+      return {
+        isFiltered: isFiltered,
+        periodLabel: periodLabel,
+        prevDue: prevDue,
+        periodBill: periodBill,
+        periodPaid: periodPaid,
+        closingDue: closingDue,
+        eventsAsc: filteredAsc,
+        eventsDesc: filteredAsc.slice().reverse()
+      };
+    }
+
+    function _renderLedgerMonthBar() {
+      var bar = getEl('ledgerMonthBar');
+      if (!bar) return;
+      var st = window._ledgerState;
+      var html = '';
+      _ledgerMonthShort.forEach(function(item) {
+        var active = (!st.specificDate && st.month === item.m);
+        var bg = active ? '#1b5e20' : '#e0e0e0';
+        var col = active ? '#ffffff' : '#333333';
+        html += '<button type="button" onclick="selectLedgerMonth(\'' + item.m + '\')" style="border:none; border-radius:16px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer; background:' + bg + '; color:' + col + '; white-space:nowrap;">' + item.label + '</button>';
+      });
+      bar.innerHTML = html;
+    }
+
+    window.toggleLedgerMonthGroup = function(grpId, btnEl) {
+      var rows = document.querySelectorAll('tr[data-ledger-grp="' + grpId + '"]');
+      if (!rows || rows.length === 0) return;
+      var isHidden = rows[0].style.display === 'none';
+      rows.forEach(function(r) { r.style.display = isHidden ? 'table-row' : 'none'; });
+      if (btnEl) {
+        var cnt = btnEl.getAttribute('data-count') || rows.length;
+        if (isHidden) {
+          btnEl.innerText = 'সংকুচিত করুন ▲';
+          btnEl.style.background = '#ffebee';
+          btnEl.style.color = '#c62828';
+        } else {
+          btnEl.innerText = 'বিস্তারিত (' + cnt + ') ▼';
+          btnEl.style.background = '#0288d1';
+          btnEl.style.color = 'white';
+        }
+      }
+    };
+
+    window.onLedgerYearChange = function() {
+      var yEl = getEl('ledgerYearFilter');
+      window._ledgerState.year = yEl ? yEl.value : 'all';
+      window._ledgerState.specificDate = '';
+      if (getEl('ledgerDateFilter')) getEl('ledgerDateFilter').value = '';
+      renderLedgerView();
+    };
+
+    window.selectLedgerMonth = function(m) {
+      window._ledgerState.month = m;
+      window._ledgerState.specificDate = '';
+      if (getEl('ledgerDateFilter')) getEl('ledgerDateFilter').value = '';
+      if (m !== 'all' && window._ledgerState.year === 'all') {
+        var yrSel = getEl('ledgerYearFilter');
+        var defYr = String(new Date().getFullYear());
+        if (yrSel && yrSel.querySelector('option[value="' + defYr + '"]')) {
+          yrSel.value = defYr;
+          window._ledgerState.year = defYr;
+        }
+      }
+      renderLedgerView();
+    };
+
+    window.onLedgerDateChange = function() {
+      var dEl = getEl('ledgerDateFilter');
+      var v = dEl ? dEl.value : '';
+      window._ledgerState.specificDate = v;
+      if (v) {
+        window._ledgerState.year = v.substring(0, 4);
+        window._ledgerState.month = v.substring(5, 7);
+        if (getEl('ledgerYearFilter') && getEl('ledgerYearFilter').querySelector('option[value="' + window._ledgerState.year + '"]')) {
+          getEl('ledgerYearFilter').value = window._ledgerState.year;
+        }
+      }
+      renderLedgerView();
+    };
+
+    window.resetLedgerFilters = function() {
+      window._ledgerState.year = 'all';
+      window._ledgerState.month = 'all';
+      window._ledgerState.specificDate = '';
+      if (getEl('ledgerYearFilter')) getEl('ledgerYearFilter').value = 'all';
+      if (getEl('ledgerDateFilter')) getEl('ledgerDateFilter').value = '';
+      renderLedgerView();
+    };
+
+    window.renderLedgerView = function() {
+      var st = window._ledgerState;
+      var ctx = _getFilteredLedgerContext();
+      _renderLedgerMonthBar();
+
+      var badge = getEl('ledgerPeriodBadge');
+      if (badge) {
+        var rightInfo = ctx.isFiltered
+          ? '<span style="color:#e65100;">আগের বকেয়া: ₹ ' + Math.round(ctx.prevDue).toLocaleString() + '</span>'
+          : '<span style="color:#2e7d32;">মোট এন্ট্রি: ' + ctx.eventsDesc.length + 'টি</span>';
+        badge.innerHTML = '<span>📅 সময়কাল: <strong>' + ctx.periodLabel + '</strong></span>' + rightInfo;
+      }
+
+      if (ctx.isFiltered) {
+        if (getEl('ledgerBillLabel')) getEl('ledgerBillLabel').innerText = 'নির্বাচিত কেনাকাটা';
+        if (getEl('ledgerPaidLabel')) getEl('ledgerPaidLabel').innerText = 'নির্বাচিত পরিশোধ';
+        if (getEl('ledgerDueLabel')) getEl('ledgerDueLabel').innerText = 'এই সময় শেষে বাকি';
+        getEl('ledgerTotalBill').innerText = '₹ ' + Math.round(ctx.periodBill).toLocaleString();
+        getEl('ledgerTotalPaid').innerText = '₹ ' + Math.round(ctx.periodPaid).toLocaleString();
+        getEl('ledgerTotalDue').innerText = '₹ ' + Math.round(ctx.closingDue).toLocaleString();
+        if (getEl('ledgerPrevDueSub')) { getEl('ledgerPrevDueSub').style.display = 'block'; getEl('ledgerPrevDueSub').innerText = 'আগের বকেয়া: ₹ ' + Math.round(ctx.prevDue).toLocaleString(); }
+        if (getEl('ledgerPaidSub')) { getEl('ledgerPaidSub').style.display = 'block'; getEl('ledgerPaidSub').innerText = 'সর্বমোট জমা: ₹ ' + Math.round(st.allTimePaid).toLocaleString(); }
+        if (getEl('ledgerDueSub')) { getEl('ledgerDueSub').style.display = 'block'; getEl('ledgerDueSub').innerText = 'বর্তমান মোট বাকি: ₹ ' + Math.round(st.allTimeDue).toLocaleString(); }
+      } else {
+        if (getEl('ledgerBillLabel')) getEl('ledgerBillLabel').innerText = 'সর্বমোট কেনাকাটা';
+        if (getEl('ledgerPaidLabel')) getEl('ledgerPaidLabel').innerText = 'মোট পরিশোধ';
+        if (getEl('ledgerDueLabel')) getEl('ledgerDueLabel').innerText = 'বর্তমান মোট বকেয়া';
+        getEl('ledgerTotalBill').innerText = '₹ ' + Math.round(st.allTimeBill).toLocaleString();
+        getEl('ledgerTotalPaid').innerText = '₹ ' + Math.round(st.allTimePaid).toLocaleString();
+        getEl('ledgerTotalDue').innerText = '₹ ' + Math.round(st.allTimeDue).toLocaleString();
+        if (getEl('ledgerPrevDueSub')) getEl('ledgerPrevDueSub').style.display = 'none';
+        if (getEl('ledgerPaidSub')) getEl('ledgerPaidSub').style.display = 'none';
+        if (getEl('ledgerDueSub')) getEl('ledgerDueSub').style.display = 'none';
+      }
+
+      var tbody = getEl('ledgerTableBody');
+      if (!tbody) return;
+
+      if (ctx.eventsDesc.length === 0) {
+        var emptyMsg = ctx.isFiltered
+          ? 'নির্বাচিত সময়কালে (' + ctx.periodLabel + ') কোনো লেনদেন নেই।' + (ctx.prevDue > 0 ? ' (আগের বকেয়া: ₹ ' + Math.round(ctx.prevDue).toLocaleString() + ')' : '')
+          : 'কোনো রেকর্ড নেই।';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888; padding:16px;">' + emptyMsg + '</td></tr>';
+        return;
+      }
+
+      var useMonthGrouping = (!st.specificDate && st.month === 'all');
+      var html = '';
+
+      if (!useMonthGrouping) {
+        // Direct date-wise rows for a specific month or specific date
+        ctx.eventsDesc.forEach(function(ev) {
+          html += _renderLedgerEventRow(ev, st.custName);
+        });
+        if (ctx.isFiltered && ctx.prevDue > 0) {
+          html += '<tr style="background:#fff9c4;"><td>পূর্ববর্তী</td><td><strong>আগের বকেয়া (Brought Forward)</strong></td><td>-</td><td>-</td><td style="color:#e65100; font-weight:bold;">₹ ' + Math.round(ctx.prevDue).toLocaleString() + '</td><td>-</td></tr>';
+        }
+      } else {
+        // Grouped by Month (YYYY-MM) newest-first, latest month expanded by default
+        var monthOrder = [];
+        var monthGroups = {};
+        var openingRows = [];
+
+        ctx.eventsDesc.forEach(function(ev) {
+          if (ev.isOpening || !ev.monthKey) {
+            openingRows.push(ev);
+            return;
+          }
+          if (!monthGroups[ev.monthKey]) {
+            monthGroups[ev.monthKey] = { key: ev.monthKey, rows: [], bill: 0, paid: 0, closingDue: ev.cumDue };
+            monthOrder.push(ev.monthKey);
+          }
+          monthGroups[ev.monthKey].rows.push(ev);
+          monthGroups[ev.monthKey].bill += Number(ev.bill) || 0;
+          monthGroups[ev.monthKey].paid += Number(ev.paid) || 0;
+        });
+
+        monthOrder.forEach(function(mk, idx) {
+          var g = monthGroups[mk];
+          var parts = mk.split('-');
+          var mLabel = (_ledgerMonthNamesBn[parts[1]] || parts[1]) + ' ' + parts[0];
+          var grpId = 'lg-' + mk.replace(/[^0-9a-zA-Z]/g, '');
+          var expanded = (idx === 0);
+          var btnText = expanded ? 'সংকুচিত করুন ▲' : 'বিস্তারিত (' + g.rows.length + ') ▼';
+          var btnBg = expanded ? '#ffebee' : '#0288d1';
+          var btnCol = expanded ? '#c62828' : 'white';
+
+          html += '<tr style="background:#e8f5e9; cursor:pointer; border-top:2px solid #a5d6a7;" onclick="toggleLedgerMonthGroup(\'' + grpId + '\', document.getElementById(\'btn-' + grpId + '\'))">' +
+            '<td colspan="2"><strong style="color:#1b5e20;">📅 ' + mLabel + '</strong> <span class="badge" style="background:#fff; color:#1b5e20; border:1px solid #a5d6a7; margin-left:4px;">' + g.rows.length + 'টি</span></td>' +
+            '<td><strong style="color:#1b5e20;">₹ ' + Math.round(g.bill).toLocaleString() + '</strong></td>' +
+            '<td><strong style="color:#0288d1;">₹ ' + Math.round(g.paid).toLocaleString() + '</strong></td>' +
+            '<td><strong style="color:#c62828;">₹ ' + Math.round(g.closingDue).toLocaleString() + '</strong></td>' +
+            '<td style="white-space:nowrap;"><button type="button" class="action-btn" id="btn-' + grpId + '" data-count="' + g.rows.length + '" style="background:' + btnBg + '; color:' + btnCol + '; padding:4px 8px; font-size:11px; margin:0;" onclick="event.stopPropagation(); toggleLedgerMonthGroup(\'' + grpId + '\', this)">' + btnText + '</button></td>' +
+            '</tr>';
+
+          g.rows.forEach(function(ev) {
+            var rowHtml = _renderLedgerEventRow(ev, st.custName);
+            var injectAttr = ' data-ledger-grp="' + grpId + '"' + (expanded ? '' : ' style="display:none;"');
+            if (rowHtml.indexOf('<tr style="') === 0) {
+              rowHtml = '<tr data-ledger-grp="' + grpId + '" style="' + (expanded ? '' : 'display:none; ') + rowHtml.slice(11);
+            } else {
+              rowHtml = '<tr' + injectAttr + rowHtml.slice(3);
+            }
+            html += rowHtml;
+          });
+        });
+
+        openingRows.forEach(function(ev) {
+          html += _renderLedgerEventRow(ev, st.custName);
+        });
+      }
+
+      tbody.innerHTML = html;
+    };
+
+    window.exportCustomerLedger = function(format) {
+      var st = window._ledgerState;
+      if (!st || !st.custName) return showAppToast('গ্রাহক তথ্য পাওয়া যায়নি!');
+      var ctx = _getFilteredLedgerContext();
+      if (ctx.eventsAsc.length === 0 && ctx.prevDue === 0) {
+        return showAppToast('এই সময়কালে এক্সপোর্ট করার মতো কোনো লেনদেন নেই!');
+      }
+
+      var safeCust = st.custName.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'Customer';
+      var slug = st.specificDate ? st.specificDate : ((st.year !== 'all' ? st.year : 'All') + (st.month !== 'all' ? ('_' + st.month) : ''));
+      var fileName = 'Customer_Ledger_' + safeCust + '_' + slug;
+
+      var rows = [];
+      rows.push(['Date', 'Description', 'Bill (Rs)', 'Paid (Rs)', 'Balance After (Rs)']);
+      if (ctx.isFiltered && ctx.prevDue > 0) {
+        rows.push(['Previous', 'Opening / Brought Forward Due', 0, 0, Math.round(ctx.prevDue)]);
+      }
+      ctx.eventsAsc.forEach(function(ev) {
+        rows.push([
+          ev.date,
+          String(ev.desc || '').replace(/[\r\n]+/g, ' ').replace(/,/g, ' '),
+          Number(ev.bill) || 0,
+          Number(ev.paid) || 0,
+          Math.round(Number(ev.cumDue) || 0)
+        ]);
+      });
+
+      var blob, ext;
+      if (format === 'csv') {
+        var csv = '\uFEFF"Nanda Dairy And Agro - Customer Ledger Statement"\r\n';
+        csv += '"Customer","' + st.custName.replace(/"/g, '""') + '","Phone","' + (st.cPhone || '-') + '"\r\n';
+        csv += '"Period","' + ctx.periodLabel.replace(/"/g, '""') + '","Previous Due","' + Math.round(ctx.prevDue) + '"\r\n';
+        csv += '"Period Bill","' + Math.round(ctx.periodBill) + '","Period Paid","' + Math.round(ctx.periodPaid) + '","Closing Due","' + Math.round(ctx.closingDue) + '"\r\n\r\n';
+        rows.forEach(function(r) {
+          csv += r.map(function(c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',') + '\r\n';
+        });
+        blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        ext = '.csv';
+      } else if (format === 'txt') {
+        var txt = 'Nanda Dairy And Agro - গ্রাহক খাতা ও লেনদেন বিবরণী\r\n';
+        txt += '==================================================\r\n';
+        txt += 'গ্রাহক: ' + st.custName + (st.cPhone ? ' | ফোন: ' + st.cPhone : '') + '\r\n';
+        txt += 'সময়কাল: ' + ctx.periodLabel + '\r\n';
+        txt += 'আগের বকেয়া: Rs ' + Math.round(ctx.prevDue) + ' | বিল: Rs ' + Math.round(ctx.periodBill) + ' | জমা: Rs ' + Math.round(ctx.periodPaid) + ' | বাকি: Rs ' + Math.round(ctx.closingDue) + '\r\n';
+        txt += '==================================================\r\n';
+        rows.forEach(function(r) { txt += r.join(' \t ') + '\r\n'; });
+        blob = new Blob(['\uFEFF' + txt], { type: 'text/plain;charset=utf-8;' });
+        ext = '.txt';
+      } else {
+        var docHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Customer Ledger</title></head><body style='font-family:sans-serif;'>" +
+          "<h2 style='color:#1b5e20; margin-bottom:4px;'>Nanda Dairy And Agro — গ্রাহক খাতা ও লেনদেন বিবরণী</h2>" +
+          "<p style='margin:2px 0;'><strong>গ্রাহক:</strong> " + st.custName + (st.cPhone ? " | <strong>ফোন:</strong> " + st.cPhone : "") + (st.cArea ? " | <strong>এলাকা:</strong> " + st.cArea : "") + "</p>" +
+          "<p style='margin:2px 0 10px 0;'><strong>সময়কাল:</strong> " + ctx.periodLabel + " | <strong>আগের বকেয়া:</strong> ₹ " + Math.round(ctx.prevDue) + " | <strong>মোট বিল:</strong> ₹ " + Math.round(ctx.periodBill) + " | <strong>মোট জমা:</strong> ₹ " + Math.round(ctx.periodPaid) + " | <strong>সময় শেষে বাকি:</strong> ₹ " + Math.round(ctx.closingDue) + "</p>" +
+          "<table border='1' style='border-collapse:collapse; width:100%; font-size:12px;'>";
+        rows.forEach(function(r, idx) {
+          docHtml += '<tr>';
+          r.forEach(function(c) {
+            if (idx === 0) docHtml += "<th style='background:#1b5e20; color:white; padding:6px;'>" + c + "</th>";
+            else docHtml += "<td style='padding:5px;'>" + c + "</td>";
+          });
+          docHtml += '</tr>';
+        });
+        docHtml += '</table></body></html>';
+        blob = new Blob(['\uFEFF' + docHtml], { type: 'application/msword;charset=utf-8;' });
+        ext = '.doc';
+      }
+
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fileName + ext;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+    };
+
     window.showCustomerLedger = function(encName) {
       var custName = decodeURIComponent(encName).trim();
+      var sameCustomer = (window._ledgerState && window._ledgerState.custName === custName && getEl('ledgerModal') && getEl('ledgerModal').style.display === 'flex');
       window.activeLedgerCustomerName = custName;
       document.body.setAttribute('data-print', 'ledger');
-      
+
       var custLower = custName.toLowerCase();
       var cPhone = '', cArea = '', cAddr = '', opDue = 0;
 
@@ -4404,18 +4859,16 @@
 
       var ledgerWaBtn = getEl('ledgerWaBtn');
       if (ledgerWaBtn) {
-        if (isCustomerWhatsappAllowed(custName)) {
-          ledgerWaBtn.style.display = 'inline-flex';
-        } else {
-          ledgerWaBtn.style.display = 'none';
-        }
+        ledgerWaBtn.style.display = isCustomerWhatsappAllowed(custName) ? 'inline-flex' : 'none';
       }
 
       var events = [];
       var totalBillAmount = opDue, totalPaidAmount = 0;
+      var yearSet = {};
+      yearSet[String(new Date().getFullYear())] = true;
 
       if (opDue > 0) {
-        events.push({ date: 'শুরু', desc: 'প্রাথমিক বকেয়া', bill: opDue, paid: 0, netDiff: opDue, isOpening: true, timestamp: 0 });
+        events.push({ date: 'শুরু', isoDate: '', monthKey: '', desc: 'প্রাথমিক বকেয়া', bill: opDue, paid: 0, netDiff: opDue, isOpening: true, timestamp: 0 });
       }
 
       for (var k in farmStore.sales) {
@@ -4433,34 +4886,45 @@
           pList.forEach(function(p) { subsequentSum += (Number(p.amount) || 0); });
           var initialPaid = Math.max(0, bCurPaid - subsequentSum);
 
+          var sIso = (s.date || '').trim();
+          var sYM = sIso.length >= 7 ? sIso.substring(0, 7) : '';
+          if (sIso.length >= 4) yearSet[sIso.substring(0, 4)] = true;
+
           if (bTot > 0 || initialPaid > 0) {
-            totalBillAmount += bTot; 
+            totalBillAmount += bTot;
             totalPaidAmount += initialPaid;
-            events.push({ 
-              date: formatDateBR(s.date), 
-              desc: (s.item || 'পণ্য') + (s.qty ? ' (' + s.qty + ')' : ''), 
-              bill: bTot, 
-              paid: initialPaid, 
-              netDiff: bTot - initialPaid, 
-              isSale: true, 
-              saleKey: k, 
-              timestamp: parseDateToTime(s.date) 
+            events.push({
+              date: formatDateBR(s.date),
+              isoDate: sIso,
+              monthKey: sYM,
+              desc: (s.item || 'পণ্য') + (s.qty ? ' (' + s.qty + ')' : ''),
+              bill: bTot,
+              paid: initialPaid,
+              netDiff: bTot - initialPaid,
+              isSale: true,
+              saleKey: k,
+              timestamp: parseDateToTime(s.date)
             });
           }
 
           pList.forEach(function(p, pIdx) {
-            var pAmt = Number(p.amount) || 0; 
+            var pAmt = Number(p.amount) || 0;
             totalPaidAmount += pAmt;
-            events.push({ 
-              date: formatDateBR(p.date || s.date), 
-              desc: '💳 বকেয়া জমা (' + (p.note || 'ক্যাশ') + ')', 
-              bill: 0, 
-              paid: pAmt, 
-              netDiff: -pAmt, 
-              isPayment: true, 
-              payObj: p, 
-              saleKey: k, 
-              timestamp: parseDateToTime(p.date || s.date) + (pIdx + 1) 
+            var pIso = ((p.date || s.date) || '').trim();
+            var pYM = pIso.length >= 7 ? pIso.substring(0, 7) : '';
+            if (pIso.length >= 4) yearSet[pIso.substring(0, 4)] = true;
+            events.push({
+              date: formatDateBR(p.date || s.date),
+              isoDate: pIso,
+              monthKey: pYM,
+              desc: '💳 বকেয়া জমা (' + (p.note || 'ক্যাশ') + ')',
+              bill: 0,
+              paid: pAmt,
+              netDiff: -pAmt,
+              isPayment: true,
+              payObj: p,
+              saleKey: k,
+              timestamp: parseDateToTime(p.date || s.date) + (pIdx + 1)
             });
           });
         }
@@ -4469,33 +4933,40 @@
       events.sort(function(a, b) { return a.timestamp - b.timestamp; });
       var runningBalance = 0;
       events.forEach(function(ev) { runningBalance += ev.netDiff; ev.cumDue = Math.max(0, runningBalance); });
-      events.reverse();
+
+      window._ledgerState.custName = custName;
+      window._ledgerState.cPhone = cPhone;
+      window._ledgerState.cArea = cArea;
+      window._ledgerState.cAddr = cAddr;
+      window._ledgerState.opDue = opDue;
+      window._ledgerState.allEventsAsc = events;
+      window._ledgerState.allTimeBill = totalBillAmount;
+      window._ledgerState.allTimePaid = totalPaidAmount;
+      window._ledgerState.allTimeDue = Math.max(0, totalBillAmount - totalPaidAmount);
+
+      if (!sameCustomer) {
+        window._ledgerState.year = 'all';
+        window._ledgerState.month = 'all';
+        window._ledgerState.specificDate = '';
+      }
+
+      var yrSel = getEl('ledgerYearFilter');
+      if (yrSel) {
+        var years = Object.keys(yearSet).sort(function(a, b) { return b.localeCompare(a); });
+        var optHtml = '<option value="all">সব বছর</option>';
+        years.forEach(function(y) { optHtml += '<option value="' + y + '">' + y + '</option>'; });
+        yrSel.innerHTML = optHtml;
+        yrSel.value = window._ledgerState.year;
+      }
+      if (getEl('ledgerDateFilter')) getEl('ledgerDateFilter').value = window._ledgerState.specificDate || '';
 
       getEl('ledgerCustSub').innerHTML = 'গ্রাহক: <strong>' + custName + '</strong> ' + (cPhone ? '| 📞 ' + cPhone : '') + (!isCustomerWhatsappAllowed(custName) ? ' <span class="badge" style="background:#eceff1; color:#607d8b;">🔕 WhatsApp বন্ধ</span>' : '');
-      getEl('ledgerTotalBill').innerText = '₹ ' + totalBillAmount.toLocaleString();
-      getEl('ledgerTotalPaid').innerText = '₹ ' + totalPaidAmount.toLocaleString();
-      getEl('ledgerTotalDue').innerText = '₹ ' + Math.max(0, totalBillAmount - totalPaidAmount).toLocaleString();
 
       if (getEl('ledgerPayDate')) getEl('ledgerPayDate').value = new Date().toISOString().split('T')[0];
       if (getEl('ledgerPayAmount')) getEl('ledgerPayAmount').value = '';
       if (getEl('ledgerPayNote')) getEl('ledgerPayNote').value = '';
 
-      var tbody = getEl('ledgerTableBody');
-      if (events.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">কোনো রেকর্ড নেই।</td></tr>';
-      } else {
-        var html = '';
-        events.forEach(function(ev) {
-          if (ev.isOpening) {
-            html += '<tr style="background:#fff9c4;"><td>' + ev.date + '</td><td><strong>' + ev.desc + '</strong></td><td>₹ ' + ev.bill + '</td><td>₹ 0</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showLedgerEntryInvoice(\'' + encodeURIComponent(custName) + '\', \'' + encodeURIComponent(ev.date) + '\', \'' + encodeURIComponent(ev.desc) + '\', ' + ev.bill + ', 0, ' + ev.cumDue + ', \'\')">📄 Invoice</button></td></tr>';
-          } else if (ev.isSale) {
-            html += '<tr><td>' + ev.date + '</td><td><strong>' + ev.desc + '</strong></td><td>₹ ' + ev.bill + '</td><td style="color:green; font-weight:600;">₹ ' + ev.paid + '</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showInvoice(\'' + ev.saleKey + '\', ' + ev.cumDue + ')">📄 Invoice</button></td></tr>';
-          } else {
-            html += '<tr style="background:#f9fdfa;"><td>' + ev.date + '</td><td><strong style="color:#1b5e20;">' + ev.desc + '</strong></td><td>₹ 0</td><td style="color:green; font-weight:700;">₹ ' + ev.paid + '</td><td style="color:#e65100; font-weight:bold;">₹ ' + ev.cumDue + '</td><td><button class="action-btn btn-info" onclick="showLedgerEntryInvoice(\'' + encodeURIComponent(custName) + '\', \'' + encodeURIComponent(ev.date) + '\', \'' + encodeURIComponent(ev.desc) + '\', 0, ' + ev.paid + ', ' + ev.cumDue + ', \'' + (ev.saleKey || '') + '\')">📄 Invoice</button></td></tr>';
-          }
-        });
-        tbody.innerHTML = html;
-      }
+      renderLedgerView();
       getEl('ledgerModal').style.display = 'flex';
     };
 
