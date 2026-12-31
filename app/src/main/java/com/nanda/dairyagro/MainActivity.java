@@ -3,7 +3,12 @@ package com.nanda.dairyagro;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,7 +20,9 @@ import android.util.Base64;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -31,7 +38,14 @@ import java.net.URLDecoder;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+
+    private static final String LIVE_URL = "https://999nanda.github.io/Dairy-apk/";
+    private static final String FALLBACK_ASSET_URL = "file:///android_asset/index.html";
+    private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+
     private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private boolean fallbackLoaded = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -52,14 +66,23 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setLoadsImagesAutomatically(true);
         s.setDefaultTextEncodingName("UTF-8");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        }
 
         webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownloader");
 
         webView.setWebViewClient(new WebViewClient() {
             private boolean handleExternalUrl(String url) {
                 if (url == null) return false;
-                if (url.startsWith("https://wa.me/") || url.startsWith("http://wa.me/")
-                        || url.startsWith("whatsapp:") || url.startsWith("tel:") || url.startsWith("mailto:")) {
+                String lower = url.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("https://999nanda.github.io/") || lower.startsWith("file://")) {
+                    return false;
+                }
+                if (lower.startsWith("https://wa.me/") || lower.startsWith("http://wa.me/")
+                        || lower.startsWith("https://api.whatsapp.com/")
+                        || lower.startsWith("whatsapp:") || lower.startsWith("tel:")
+                        || lower.startsWith("mailto:") || lower.startsWith("sms:")) {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                         startActivity(intent);
@@ -76,12 +99,48 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleExternalUrl(url);
             }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request.isForMainFrame()) {
+                    loadOfflineFallback(view, request.getUrl().toString());
+                }
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                super.onReceivedError(view, errorCode, description, failingUrl);
+                loadOfflineFallback(view, failingUrl);
+            }
         });
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                    WebView webView,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams fileChooserParams) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = fileChooserParams.createIntent();
+                    startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    showToast("❌ ফাইল সিলেক্ট করা যাচ্ছে না");
+                    return false;
+                }
+                return true;
+            }
+        });
 
         webView.setDownloadListener(new DownloadListener() {
             @Override
@@ -129,7 +188,55 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl("file:///android_asset/index.html");
+        // অনলাইনে থাকলে সরাসরি GitHub Pages-এর সর্বশেষ ভার্সন লোড করবে; অফলাইনে থাকলে ক্যাশ/অ্যাসেট থেকে চলবে
+        if (isNetworkAvailable()) {
+            s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            webView.loadUrl(LIVE_URL);
+        } else {
+            s.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            webView.loadUrl(LIVE_URL);
+        }
+    }
+
+    private void loadOfflineFallback(WebView view, String failingUrl) {
+        if (!fallbackLoaded && failingUrl != null && failingUrl.startsWith("https://999nanda.github.io/")) {
+            fallbackLoaded = true;
+            view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+            view.loadUrl(FALLBACK_ASSET_URL);
+            showToast("ইন্টারনেট নেই — অফলাইন মোড চালু হয়েছে");
+        }
+    }
+
+    private boolean isNetworkAvailable() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } else {
+            @SuppressWarnings("deprecation")
+            NetworkInfo info = cm.getActiveNetworkInfo();
+            return info != null && info.isConnected();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
+            if (filePathCallback == null) return;
+            Uri[] results = null;
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                String dataString = data.getDataString();
+                if (dataString != null) {
+                    results = new Uri[]{Uri.parse(dataString)};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
     }
 
     private String resolveMimeFromName(String fileName, String fallbackMime) {
@@ -214,7 +321,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveBase64File(String base64Data, String fileName, String mimeType) {
             try {
-                byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                String pure = base64Data;
+                if (pure != null) {
+                    int idx = pure.indexOf(',');
+                    if (idx != -1) pure = pure.substring(idx + 1);
+                }
+                byte[] bytes = Base64.decode(pure, Base64.DEFAULT);
                 saveBytesToDownloads(bytes, fileName, mimeType);
             } catch (Exception e) {
                 showToast("❌ ডাউনলোড ব্যর্থ: " + e.getMessage());
@@ -223,6 +335,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
