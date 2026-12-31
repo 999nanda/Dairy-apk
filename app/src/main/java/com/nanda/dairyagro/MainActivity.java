@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -19,6 +20,7 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -239,16 +241,57 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String cleanMime(String mime) {
+        if (mime == null) return "";
+        String cleaned = mime.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        return cleaned;
+    }
+
+    private String ensureFileExtension(String fileName, String mimeType) {
+        String name = (fileName == null || fileName.trim().isEmpty()) ? "Nanda_Dairy_File" : fileName.trim();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && dot < name.length() - 1) return name;
+        String m = cleanMime(mimeType);
+        if ("text/csv".equals(m) || "text/comma-separated-values".equals(m)) return name + ".csv";
+        if ("application/vnd.ms-excel".equals(m)) return name + ".xls";
+        if ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(m)) return name + ".xlsx";
+        if ("application/msword".equals(m)) return name + ".doc";
+        if ("application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(m)) return name + ".docx";
+        if ("application/pdf".equals(m)) return name + ".pdf";
+        if ("text/plain".equals(m)) return name + ".txt";
+        if ("application/json".equals(m)) return name + ".json";
+        if ("text/html".equals(m)) return name + ".html";
+        if ("image/png".equals(m)) return name + ".png";
+        if ("image/jpeg".equals(m)) return name + ".jpg";
+        return name;
+    }
+
     private String resolveMimeFromName(String fileName, String fallbackMime) {
-        String lower = (fileName != null) ? fileName.toLowerCase(Locale.ROOT) : "";
-        if (lower.endsWith(".csv")) return "text/csv";
-        if (lower.endsWith(".doc")) return "application/msword";
-        if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-        if (lower.endsWith(".pdf")) return "application/pdf";
-        if (lower.endsWith(".txt")) return "text/plain";
-        if (lower.endsWith(".json")) return "application/json";
-        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
-        return (fallbackMime != null && !fallbackMime.trim().isEmpty()) ? fallbackMime : "application/octet-stream";
+        String lower = (fileName != null) ? fileName.toLowerCase(Locale.ROOT).trim() : "";
+        String ext = "";
+        int dot = lower.lastIndexOf('.');
+        if (dot != -1 && dot < lower.length() - 1) {
+            ext = lower.substring(dot + 1);
+        }
+        // Standard Android-recognized MIME types so Files/Downloads shows proper icons and opens directly
+        if ("csv".equals(ext)) return "text/comma-separated-values";
+        if ("xls".equals(ext)) return "application/vnd.ms-excel";
+        if ("xlsx".equals(ext)) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if ("doc".equals(ext)) return "application/msword";
+        if ("docx".equals(ext)) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if ("pdf".equals(ext)) return "application/pdf";
+        if ("txt".equals(ext)) return "text/plain";
+        if ("json".equals(ext)) return "application/json";
+        if ("html".equals(ext) || "htm".equals(ext)) return "text/html";
+        if ("png".equals(ext)) return "image/png";
+        if ("jpg".equals(ext) || "jpeg".equals(ext)) return "image/jpeg";
+        if ("zip".equals(ext)) return "application/zip";
+        if (!ext.isEmpty()) {
+            String osMime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (osMime != null && !osMime.trim().isEmpty()) return osMime;
+        }
+        String fb = cleanMime(fallbackMime);
+        return (!fb.isEmpty()) ? fb : "application/octet-stream";
     }
 
     private void saveDataUri(String dataUri, String fileName, String fallbackMime) {
@@ -274,9 +317,10 @@ public class MainActivity extends Activity {
 
     private void saveBytesToDownloads(byte[] bytes, String fileName, String mimeType) {
         try {
-            String safeName = (fileName == null || fileName.trim().isEmpty())
+            String baseName = (fileName == null || fileName.trim().isEmpty())
                     ? "Nanda_Dairy_File"
                     : fileName.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
+            String safeName = ensureFileExtension(baseName, mimeType);
             String safeMime = resolveMimeFromName(safeName, mimeType);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -284,13 +328,22 @@ public class MainActivity extends Activity {
                 values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
                 values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
                 values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
                 Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                 if (uri != null) {
-                    OutputStream out = getContentResolver().openOutputStream(uri);
-                    if (out != null) {
-                        out.write(bytes);
-                        out.flush();
-                        out.close();
+                    try {
+                        OutputStream out = getContentResolver().openOutputStream(uri);
+                        if (out != null) {
+                            out.write(bytes);
+                            out.flush();
+                            out.close();
+                        }
+                        ContentValues done = new ContentValues();
+                        done.put(MediaStore.Downloads.IS_PENDING, 0);
+                        getContentResolver().update(uri, done, null, null);
+                    } catch (Exception writeErr) {
+                        getContentResolver().delete(uri, null, null);
+                        throw writeErr;
                     }
                 }
             } else {
@@ -301,6 +354,12 @@ public class MainActivity extends Activity {
                 fos.write(bytes);
                 fos.flush();
                 fos.close();
+                MediaScannerConnection.scanFile(
+                        MainActivity.this,
+                        new String[]{file.getAbsolutePath()},
+                        new String[]{safeMime},
+                        null
+                );
             }
             showToast("✅ Downloads ফোল্ডারে সেভ হয়েছে: " + safeName);
         } catch (Exception e) {
