@@ -3030,14 +3030,15 @@
         var smCnt = Number(sm.count) || 0;
         var smAl = Number(sm.alertLevel) || 0;
         if ((smAl > 0 && smCnt <= smAl) || smCnt <= 0) {
+          var isOutOfStock = smCnt <= 0;
           alerts.push({
             type: 'semen',
             key: smk,
             tag: sm.batch,
-            title: '💉 সিমেন স্ট্র কমে গেছে: ' + sm.batch + (sm.breed ? ' (' + sm.breed + ')' : ''),
-            subtitle: 'কোম্পানি: ' + (sm.source || '-') + ' | অবশিষ্ট স্ট্র: ' + smCnt + ' পিস',
+            title: (isOutOfStock ? '❌ সিমেন স্টক শেষ (Out of Stock): ' : '💉 সিমেন স্ট্র কমে গেছে: ') + sm.batch + (sm.breed ? ' (' + sm.breed + ')' : ''),
+            subtitle: 'কোম্পানি: ' + (sm.source || '-') + ' | অবশিষ্ট স্ট্র: ' + (isOutOfStock ? '0 পিস (নতুন স্টক যোগ করুন)' : (smCnt + ' পিস')),
             dueDate: new Date().toISOString().split('T')[0],
-            diffDays: smCnt <= 0 ? -1 : 0
+            diffDays: isOutOfStock ? -1 : 0
           });
         }
       }
@@ -3888,6 +3889,12 @@
     }
     window.confirmDeleteRecord = function() {
       if (window._pendingDelete && db) {
+        if (window._pendingDelete.path === 'breeding' && farmStore.breeding && farmStore.breeding[window._pendingDelete.id]) {
+          var delBr = farmStore.breeding[window._pendingDelete.id];
+          if (delBr && delBr.semenId && typeof adjustSemenStockByIdentifier === 'function') {
+            adjustSemenStockByIdentifier(delBr.semenId, 1);
+          }
+        }
         db.ref(window._pendingDelete.path).child(window._pendingDelete.id).remove();
         showAppToast('তথ্যটি সফলভাবে মুছে ফেলা হয়েছে।');
       }
@@ -6711,6 +6718,30 @@
       }
     };
 
+    window.adjustSemenStockByIdentifier = function(semId, delta) {
+      if (!db || !semId || !delta || !farmStore.semen) return false;
+      var sLow = String(semId).trim().toLowerCase();
+      if (!sLow) return false;
+      for (var sk in farmStore.semen) {
+        var sm = farmStore.semen[sk];
+        if (sm && ((sm.batch || '').trim().toLowerCase() === sLow || (sm.bullName || '').trim().toLowerCase() === sLow)) {
+          var cur = Number(sm.count) || 0;
+          var next = Math.max(0, cur + delta);
+          if (delta < 0 && cur <= 0) return false;
+          var upd = { count: next };
+          var al = Number(sm.alertLevel) || 0;
+          if (next > 0 && (al <= 0 || next > al)) {
+            upd.alertDismissed = false;
+            sm.alertDismissed = false;
+          }
+          sm.count = next;
+          db.ref('semen/' + sk).update(upd);
+          return true;
+        }
+      }
+      return false;
+    };
+
     function saveBreeding() {
       var tag = (getEl('brCowTag').value || '').trim(); if (!tag) return showAppToast('Cattle ID দিন!');
       var semId = (getEl('brSemenId').value || '').trim();
@@ -6730,19 +6761,18 @@
       if (db) {
         var brId = eBrKey;
         if (eBrKey) {
+          var prevBr = (farmStore.breeding && farmStore.breeding[eBrKey]) ? farmStore.breeding[eBrKey] : null;
+          var oldSemId = (prevBr && prevBr.semenId) ? String(prevBr.semenId).trim() : '';
           db.ref('breeding/' + eBrKey).update(data);
+          if (oldSemId.toLowerCase() !== semId.toLowerCase()) {
+            if (oldSemId) adjustSemenStockByIdentifier(oldSemId, 1);
+            if (semId) adjustSemenStockByIdentifier(semId, -1);
+          }
         } else {
           var pushedRef = db.ref('breeding').push(data);
           brId = pushedRef.key;
           if (semId) {
-            var sLow = semId.toLowerCase();
-            for (var sk in farmStore.semen) {
-              var sm = farmStore.semen[sk];
-              if (sm && ((sm.batch || '').trim().toLowerCase() === sLow || (sm.bullName || '').trim().toLowerCase() === sLow) && (Number(sm.count) || 0) > 0) {
-                db.ref('semen/' + sk).update({ count: Math.max(0, (Number(sm.count) || 0) - 1) });
-                break;
-              }
-            }
+            adjustSemenStockByIdentifier(semId, -1);
           }
         }
         syncAutoExpense('breeding_' + brId, {
@@ -9208,7 +9238,8 @@
         if ((d.type || 'Conventional') === 'Sexed Sorted') sexed += cnt;
         else conv += cnt;
         var bKey = (d.batch || '').trim().toLowerCase();
-        var stObj = statsMap[bKey] || { totalAI: 0, success: 0 };
+        var bullKey = (d.bullName || '').trim().toLowerCase();
+        var stObj = statsMap[bKey] || (bullKey ? statsMap[bullKey] : null) || { totalAI: 0, success: 0, failed: 0 };
         var rate = stObj.totalAI > 0 ? Math.round((stObj.success / stObj.totalAI) * 100) + '%' : '-';
         rows += '<tr><td>' + formatDateBR(d.date) + '</td><td><strong>' + (d.batch||'-') + '</strong>' + (d.bullName ? ' ('+d.bullName+')' : '') + '</td><td>' + (d.breed||'-') + '<br><small>' + (d.source||'-') + '</small></td><td>' + (d.type||'Conventional') + '</td><td>' + cnt + '</td><td>' + rate + ' (' + stObj.success + '/' + stObj.totalAI + ')</td></tr>';
       });
@@ -9285,7 +9316,9 @@
 
         var sType = d.type || 'Conventional';
         var ratePct = stObj.totalAI > 0 ? Math.round((stObj.success / stObj.totalAI) * 100) + '%' : '-';
-        var isLow = (al > 0 && cnt <= al) || cnt <= 0;
+        var isOut = cnt <= 0;
+        var isLow = !isOut && (al > 0 && cnt <= al);
+        var stockBadge = isOut ? ' <span class="badge badge-danger">❌ শেষ (Out of Stock)</span>' : (isLow ? ' <span class="badge badge-danger">Low</span>' : '');
         var typeBadge = sType === 'Sexed Sorted' ? '<span class="badge" style="background:#f3e5f5; color:#7b1fa2;">Sexed Sorted</span>' : '<span class="badge badge-success">Conventional</span>';
 
         html += '<tr>' +
@@ -9293,7 +9326,7 @@
           '<td><strong>' + (d.batch || '-') + '</strong>' + (d.bullName ? '<br><small style="color:#1b5e20;">🐂 ' + d.bullName + '</small>' : '') + '</td>' +
           '<td><strong>' + (d.breed || '-') + '</strong><br><small style="color:#666;">🏢 ' + (d.source || '-') + '</small></td>' +
           '<td>' + typeBadge + '</td>' +
-          '<td><strong style="color:' + (isLow ? 'red' : '#1b5e20') + ';">' + cnt + ' Straws</strong>' + (isLow ? ' <span class="badge badge-danger">Low</span>' : '') + (cost > 0 ? '<br><small style="color:#555;">₹ ' + cost + '/straw</small>' : '') + '</td>' +
+          '<td><strong style="color:' + ((isOut || isLow) ? 'red' : '#1b5e20') + ';">' + cnt + ' Straws</strong>' + stockBadge + (cost > 0 ? '<br><small style="color:#555;">₹ ' + cost + '/straw</small>' : '') + '</td>' +
           '<td><strong>' + ratePct + '</strong><br><small style="color:#555;">AI: ' + stObj.totalAI + ' | Preg: ' + stObj.success + ' | Fail: ' + stObj.failed + '</small></td>' +
           '<td><button class="action-btn btn-info" onclick="editSemen(\'' + k + '\')">Edit</button><button class="action-btn btn-danger" onclick="deleteRecord(\'semen\',\'' + k + '\')">Delete</button></td>' +
         '</tr>';
@@ -9329,7 +9362,8 @@
       filteredList.forEach(function(item) {
         var d = item.data;
         var bKey = (d.batch || '').trim().toLowerCase();
-        var stObj = statsMap[bKey] || { totalAI: 0, success: 0 };
+        var bullKey = (d.bullName || '').trim().toLowerCase();
+        var stObj = statsMap[bKey] || (bullKey ? statsMap[bullKey] : null) || { totalAI: 0, success: 0, failed: 0 };
         var rate = stObj.totalAI > 0 ? Math.round((stObj.success / stObj.totalAI) * 100) + '%' : '0%';
         exportData.push([
           formatDateBR(d.date), (d.batch||'-').replace(/,/g,' '), (d.bullName||'-').replace(/,/g,' '), (d.breed||'-').replace(/,/g,' '),
