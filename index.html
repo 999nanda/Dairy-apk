@@ -11002,20 +11002,25 @@
       var isAll = (!dt && mn === 'ALL');
       var todayISO = new Date().toISOString().split('T')[0];
 
-      var milkTotal = 0, milkDaysSet = {}, cowMilkMap = {};
+      var milkTotal = 0, milkDaysSet = {}, cowMilkMap = {}, cowDisplayMap = {}, todayCowMap = {};
       for (var mk in farmStore.milk) {
         var m = farmStore.milk[mk];
         if (!m || !m.date) continue;
         var lit = Number(m.liters) || 0;
+        var rawCow = (m.cow || '').trim();
+        var cUp = rawCow.toUpperCase();
         var match = dt ? (m.date === dt) : (isAll ? (m.date === todayISO) : (m.date.substring(0,4) === yr && m.date.substring(5,7) === mn));
-        if (match) milkTotal += lit;
+        if (match) {
+          milkTotal += lit;
+          if (cUp && lit > 0) todayCowMap[cUp] = (todayCowMap[cUp] || 0) + lit;
+        }
 
         var periodMatch = dt ? (m.date === dt) : (isAll ? true : (m.date.substring(0,4) === yr && m.date.substring(5,7) === mn));
         if (periodMatch) {
           milkDaysSet[m.date] = true;
-          if (m.cow) {
-            var cUp = m.cow.trim().toUpperCase();
+          if (cUp) {
             cowMilkMap[cUp] = (cowMilkMap[cUp] || 0) + lit;
+            if (!cowDisplayMap[cUp]) cowDisplayMap[cUp] = rawCow;
           }
         }
       }
@@ -11043,10 +11048,22 @@
         var cw = farmStore.cattle[ck];
         if (cw && String(cw.status || '').toLowerCase() === 'milking') milkingCowsCount++;
       }
-      var activeCowsInMilk = Object.keys(cowMilkMap).length || milkingCowsCount || 1;
+      var todayCowsCount = Object.keys(todayCowMap).length;
+      var periodCowsCount = Object.keys(cowMilkMap).length;
+      var periodDaysCount = Object.keys(milkDaysSet).length || 1;
       var totalPeriodMilk = 0;
       for (var tKey in cowMilkMap) totalPeriodMilk += cowMilkMap[tKey];
-      var avgMilkPerCow = isAll ? (milkTotal / activeCowsInMilk) : (totalPeriodMilk / activeCowsInMilk);
+      var avgMilkPerCow = 0;
+      if (isAll) {
+        var denomToday = todayCowsCount || milkingCowsCount || 1;
+        avgMilkPerCow = milkTotal / denomToday;
+      } else if (dt) {
+        var denomDate = todayCowsCount || periodCowsCount || milkingCowsCount || 1;
+        avgMilkPerCow = milkTotal / denomDate;
+      } else {
+        var denomMonth = (periodCowsCount || milkingCowsCount || 1) * periodDaysCount;
+        avgMilkPerCow = totalPeriodMilk / denomMonth;
+      }
 
       var cutoffISO = '';
       if (dt) {
@@ -11114,8 +11131,15 @@
         periodTotalDue += Math.max(0, effectiveBilled - cObj.paid);
       }
 
-      var topCows = Object.keys(cowMilkMap).map(function(tag) {
-        return { tag: tag, liters: cowMilkMap[tag] };
+      var cattleTagLookup = {};
+      for (var ck2 in farmStore.cattle) {
+        var cw2 = farmStore.cattle[ck2];
+        if (cw2 && cw2.tag) cattleTagLookup[cw2.tag.trim().toUpperCase()] = ck2;
+      }
+      var topCows = Object.keys(cowMilkMap).map(function(tagUp) {
+        var disp = cowDisplayMap[tagUp] || tagUp;
+        var cKeyMatch = cattleTagLookup[tagUp] || '';
+        return { tag: disp, tagUp: tagUp, liters: cowMilkMap[tagUp], cattleKey: cKeyMatch, inFarm: !!cKeyMatch };
       }).sort(function(a, b) { return b.liters - a.liters; }).slice(0, 5);
 
       return {
@@ -11154,13 +11178,66 @@
           topEl.innerHTML = '<div style="grid-column:1/-1; color:#777; font-size:13px;">এই সময়ে কোনো দুধ উৎপাদন রেকর্ড নেই।</div>';
         } else {
           topEl.innerHTML = m.topCows.map(function(c, i) {
-            return '<div style="background:#f4fbf5; border:1px solid #c8e6c9; border-left:4px solid #2e7d32; border-radius:8px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center;">' +
-              '<div><span style="font-size:11px; color:#666;">#' + (i+1) + '</span> <strong style="color:#1b5e20;">🐄 ' + c.tag + '</strong></div>' +
-              '<strong style="color:#0288d1; font-size:14px;">' + c.liters.toFixed(1) + ' L</strong>' +
+            var encTag = encodeURIComponent(c.tag);
+            var orphanBadge = !c.inFarm ? ' <span class="badge badge-danger" style="font-size:10px; margin-left:4px;">ফার্মে নেই</span>' : '';
+            var borderCol = !c.inFarm ? '#d32f2f' : '#2e7d32';
+            var bgCol = !c.inFarm ? '#fff5f5' : '#f4fbf5';
+            return '<div style="background:' + bgCol + '; border:1px solid #c8e6c9; border-left:4px solid ' + borderCol + '; border-radius:8px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">' +
+              '<div><span style="font-size:11px; color:#666;">#' + (i+1) + '</span> <strong style="color:#1b5e20;">🐄 ' + c.tag + '</strong>' + orphanBadge + '</div>' +
+              '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' +
+                '<strong style="color:#0288d1; font-size:14px; margin-right:4px;">' + c.liters.toFixed(1) + ' L</strong>' +
+                '<button class="action-btn btn-info" style="padding:3px 7px; font-size:11px; margin:0;" onclick="editTopCowFromDash(\'' + encTag + '\')">✎ Edit</button>' +
+                '<button class="action-btn btn-danger" style="padding:3px 7px; font-size:11px; margin:0;" onclick="deleteTopCowMilkRecords(\'' + encTag + '\')">🗑️ Delete</button>' +
+              '</div>' +
             '</div>';
           }).join('');
         }
       }
+    };
+
+    window.editTopCowFromDash = function(encTag) {
+      var tag = decodeURIComponent(encTag).trim();
+      var tagUp = tag.toUpperCase();
+      for (var ck in farmStore.cattle) {
+        var cw = farmStore.cattle[ck];
+        if (cw && (cw.tag || '').trim().toUpperCase() === tagUp) {
+          switchTab('cattle', document.querySelectorAll('nav button')[1]);
+          if (typeof editCattle === 'function') editCattle(ck);
+          return;
+        }
+      }
+      var newTag = prompt('"' + tag + '" বর্তমানে আপনার Cattle তালিকায় নেই। এর দুধের রেকর্ডগুলো অন্য কোন গরুর নামে পরিবর্তন করতে চান? (নতুন নাম লিখুন):', tag);
+      if (!newTag || !newTag.trim() || newTag.trim().toUpperCase() === tagUp) return;
+      var cleanNew = newTag.trim();
+      var updated = 0;
+      for (var mk in farmStore.milk) {
+        var m = farmStore.milk[mk];
+        if (m && (m.cow || '').trim().toUpperCase() === tagUp) {
+          if (db) db.ref('milk/' + mk).update({ cow: cleanNew });
+          updated++;
+        }
+      }
+      showAppToast('✅ "' + tag + '"-এর ' + updated + 'টি দুধের রেকর্ড "' + cleanNew + '" নামে আপডেট হয়েছে!');
+    };
+
+    window.deleteTopCowMilkRecords = function(encTag) {
+      var tag = decodeURIComponent(encTag).trim();
+      var tagUp = tag.toUpperCase();
+      var keys = [];
+      var sumL = 0;
+      for (var mk in farmStore.milk) {
+        var m = farmStore.milk[mk];
+        if (m && (m.cow || '').trim().toUpperCase() === tagUp) {
+          keys.push(mk);
+          sumL += Number(m.liters) || 0;
+        }
+      }
+      if (keys.length === 0) return showAppToast('কোনো দুধের রেকর্ড পাওয়া যায়নি।');
+      if (!confirm('⚠️ "' + tag + '"-এর মোট ' + keys.length + 'টি দুধের রেকর্ড (' + sumL.toFixed(1) + ' L) স্থায়ীভাবে ডিলিট করতে চান?')) return;
+      keys.forEach(function(k) {
+        if (db) db.ref('milk/' + k).remove();
+      });
+      showAppToast('🗑️ "' + tag + '"-এর ' + keys.length + 'টি দুধের রেকর্ড ডিলিট করা হয়েছে!');
     };
 
     window.exportDashboard = function(format) {
